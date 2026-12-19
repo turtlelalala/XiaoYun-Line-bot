@@ -1,4 +1,5 @@
 import { dateInTaipei, day, birthday, NTU } from "./calendar.mjs";
+import { cityName } from "./places.mjs";
 import { forecast, text } from "./cat.mjs";
 
 const lines = [
@@ -32,14 +33,16 @@ export function occasion(date, env = {}) {
   ].filter(Boolean);
 }
 export async function digest(date, env = {}, io = { fetch }) {
-  const names = occasion(date, env);
+  const names = env.WEATHER_ONLY ? [] : occasion(date, env);
+  const city = cityName(env.CITY);
   const notes = [];
   try {
-    const w = await forecast(date, io);
+    const w = await forecast(date, io, city);
     notes.push(w.summary, w.forecast + "　/ Open-Meteo");
+    if (w.byTime) notes.push(w.byTime);
     if (w.rain >= 60) notes.push("傘放鞋子旁邊。你出門會看到。");
   } catch {
-    notes.push("今天沒拿到台北的預報。");
+    notes.push("今天沒拿到" + city + "的預報。");
   }
   if (names.length) notes.push(names.join("、"));
   const count = Math.floor(Date.parse(date + "T00:00Z") / 86400000);
@@ -50,12 +53,15 @@ export async function digest(date, env = {}, io = { fetch }) {
       : lines[(count + Math.floor(count / 17)) % lines.length];
   return [
     {
-      ...text(copy + "\n\n" + notes.join("\n")),
+      ...text(notes.join("\n") + "\n\n" + copy),
       quickReply: {
         items: [
           { type: "action", action: { type: "message", label: "找白球", text: "白球" } },
           { type: "action", action: { type: "message", label: "明天呢", text: "明天天氣" } },
-          { type: "action", action: { type: "uri", label: "台大行事曆", uri: NTU } },
+          { type: "action", action: { type: "message", label: "更換城市", text: "更換城市" } },
+          ...(env.WEATHER_ONLY
+            ? []
+            : [{ type: "action", action: { type: "uri", label: "台大行事曆", uri: NTU } }]),
           { type: "action", action: { type: "uri", label: "天氣來源", uri: "https://open-meteo.com/" } },
         ],
       },
@@ -73,7 +79,7 @@ async function api(endpoint, env, io, payload, extra = {}) {
     },
     ...(payload ? { body: JSON.stringify(payload) } : {}),
     signal: AbortSignal.timeout(7000),
-    redirect: "error",
+    redirect: "manual",
   });
   if (res.status === 409 && res.headers.has("x-line-accepted-request-id")) return { duplicate: true };
   if (!res.ok) throw Error("LINE rejected request");
@@ -90,9 +96,19 @@ export async function retryKey(date) {
 }
 export async function withinQuota(env, io) {
   const q = await api("message/quota", env, io);
-  if (q?.type !== "limited" || !Number.isInteger(q?.value) || q.value <= 0 || q.value > 200) return false;
+  if (
+    q?.type !== "limited" ||
+    !Number.isInteger(q?.value) ||
+    q.value <= 0 ||
+    (q.value > 200 && q.value !== 500)
+  )
+    return false;
   const current = await api("message/quota/consumption", env, io);
-  return Number.isInteger(current?.totalUsage) && current.totalUsage >= 0 && current.totalUsage < q.value - 5;
+  return (
+    Number.isInteger(current?.totalUsage) &&
+    current.totalUsage >= 0 &&
+    current.totalUsage < Math.min(q.value, 100) - 5
+  );
 }
 export async function run(env, io = { fetch }, now = new Date()) {
   const date = dateInTaipei(now);
@@ -101,6 +117,8 @@ export async function run(env, io = { fetch }, now = new Date()) {
       throw Error("missing settings");
     const info = await api("info", env, io);
     if (!/小[雲昀]|xiao.?yun/i.test(info.displayName || "")) throw Error("unexpected account");
+    const owner = await api("profile/" + env.YOUR_LINE_USER_ID, env, io);
+    if (owner.userId !== env.YOUR_LINE_USER_ID) throw Error("recipient does not match");
     const messages = await digest(date, {}, io);
     await api("message/validate/push", env, io, { messages });
     return (await withinQuota(env, io)) ? "validated" : "validated-reply-only";
@@ -120,7 +138,7 @@ export async function run(env, io = { fetch }, now = new Date()) {
     env,
     io,
     { to: env.YOUR_LINE_USER_ID, messages },
-    { "X-Line-Retry-Key": await retryKey(date) },
+    { "X-Line-Retry-Key": await retryKey(date + (env.WEATHER_ONLY ? "-weather" : "")) },
   );
   return result.duplicate ? "duplicate" : "accepted";
 }

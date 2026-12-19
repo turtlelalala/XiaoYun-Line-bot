@@ -14,6 +14,7 @@ const fake = (quota = { type: "limited", value: 200 }, usage = { totalUsage: 0 }
     calls,
     fetch: async (url, opts) => {
       calls.push([url, opts]);
+      if (url.includes("/profile/")) return Response.json({ userId: settings.YOUR_LINE_USER_ID });
       if (url.endsWith("/info")) return Response.json({ displayName: "小雲" });
       if (url.endsWith("/quota")) return Response.json(quota);
       if (url.endsWith("/consumption")) return Response.json(usage);
@@ -69,6 +70,7 @@ test("API validation and webhook probe contain no recipients", async () => {
       if (url.endsWith("endpoint"))
         return Response.json({ active: true, endpoint: "https://example.com/callback" });
       if (url.endsWith("/test")) return Response.json({ success: true, statusCode: 200 });
+      if (url.includes("/profile/")) return Response.json({ userId: settings.YOUR_LINE_USER_ID });
       if (url.endsWith("/info")) return Response.json({ displayName: "小雲" });
       if (url.includes("/validate/")) return Response.json({});
       if (url.endsWith("/quota")) return Response.json({ type: "limited", value: 100 });

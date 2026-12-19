@@ -1,3 +1,4 @@
+import { places, cityName } from "./places.mjs";
 // Dates from the published NTU 115 calendar and DGPA work calendars. Review before each new academic year.
 export const NTU = "https://m.ntu.edu.tw/service/calendar/v30/calendar.html";
 export const DGPA = "https://www.dgpa.gov.tw/information?pid=12983&uid=41";
@@ -122,18 +123,20 @@ export function birthday(iso, born = "2024-08-17") {
     isBirthday: iso.slice(5) === born.slice(5),
   };
 }
-export function weatherUrl() {
+export function weatherUrl(city = "台北") {
+  const [lat, lon] = places[cityName(city)];
   const p = new URLSearchParams({
-    latitude: "25.033",
-    longitude: "121.5654",
+    latitude: String(lat),
+    longitude: String(lon),
     timezone: TAIPEI,
     forecast_days: "2",
     current: "temperature_2m,apparent_temperature,weather_code",
+    hourly: "precipitation_probability",
     daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
   });
   return "https://api.open-meteo.com/v1/forecast?" + p;
 }
-export function describeWeather(r, iso) {
+export function describeWeather(r, iso, city = "台北") {
   const i = r?.daily?.time?.indexOf(iso);
   if (i == null || i < 0) throw new Error("missing forecast");
   const at = (k) => r.daily[k]?.[i];
@@ -164,10 +167,25 @@ export function describeWeather(r, iso) {
     r.current?.time?.startsWith(iso) && Number.isFinite(r.current.temperature_2m)
       ? "，現在 " + Math.round(r.current.temperature_2m) + "°C"
       : "";
+  const ranges = [
+    [6, 10, "早上"],
+    [11, 15, "中午"],
+    [16, 20, "傍晚"],
+  ];
+  const periods = ranges.map(([lo, hi, label]) => {
+    const values = [];
+    for (let hour = lo; hour <= hi; hour++) {
+      const idx = r.hourly?.time?.indexOf(iso + "T" + String(hour).padStart(2, "0") + ":00");
+      const x = r.hourly?.precipitation_probability?.[idx];
+      if (Number.isFinite(x)) values.push(x);
+    }
+    return values.length === hi - lo + 1 ? label + Math.max(...values) + "%" : "";
+  });
   return {
+    byTime: periods.every(Boolean) ? "各時段最高降雨機率\n" + periods.join("　") : "",
     rain,
     code,
-    summary: "台北 " + iso.slice(5).replace("-", "/") + "　" + desc + now,
+    summary: cityName(city) + " " + iso.slice(5).replace("-", "/") + "　" + desc + now,
     forecast: Math.round(min) + "–" + Math.round(max) + "°C　最高降雨機率 " + Math.round(rain) + "%",
   };
 }

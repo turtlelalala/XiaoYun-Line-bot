@@ -1,3 +1,4 @@
+import { readRequest, loadPref } from "./preferences.mjs";
 import { verify, eligible, handle, tables, prune } from "./line.mjs";
 
 export class Inbox {
@@ -9,6 +10,10 @@ export class Inbox {
     this.queue = Promise.resolve();
   }
   async fetch(req) {
+    if (new URL(req.url).pathname === "/preference") {
+      const id = await req.text();
+      return Response.json(loadPref(this.db, id), { headers: { "Cache-Control": "no-store" } });
+    }
     const e = await req.json();
     const cfg = { ...this.env, AUDIO_BASE_URL: this.env.AUDIO_BASE_URL || this.env.PUBLIC_ORIGIN };
     const result = this.queue.then(() => handle(e, cfg, this.db));
@@ -41,6 +46,12 @@ export default {
     ) {
       url.pathname = url.pathname.slice(7);
       return env.ASSETS.fetch(new Request(url, request));
+    }
+    if (url.pathname === "/morning") {
+      const id = await readRequest(request, env.MORNING_KEY);
+      if (!id) return new Response(null, { status: 404 });
+      const inbox = env.INBOX.get(env.INBOX.idFromName("line"));
+      return inbox.fetch("https://internal/preference", { method: "POST", body: id });
     }
     if (url.pathname !== "/callback" || request.method !== "POST") return new Response(null, { status: 404 });
     if (!env.LINE_CHANNEL_SECRET || !env.LINE_CHANNEL_ACCESS_TOKEN)

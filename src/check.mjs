@@ -14,14 +14,14 @@ export async function validate(env, io = { fetch }, probe = false) {
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(9000),
-      redirect: "error",
+      redirect: "manual",
     });
     if (!r.ok) throw Error("validation failed");
     return r.json();
   };
   for (const items of [
     ["小雲", "白球", "餵小雲", "小雲的秘密", "小雲狀態"],
-    ["功能", "台大行事曆", "台北天氣", "呼嚕"],
+    ["功能", "台大行事曆", "台北天氣", "呼嚕", "更換城市"],
   ]) {
     const messages = [];
     for (const item of items) {

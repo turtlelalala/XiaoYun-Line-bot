@@ -1,3 +1,4 @@
+import { cityKey, loadPref, savePref } from "./preferences.mjs";
 import { respond, text } from "./cat.mjs";
 import { dateInTaipei } from "./calendar.mjs";
 import { generate, personality } from "./voice.mjs";
@@ -38,7 +39,7 @@ async function getMedia(id, kind, env, fetcher) {
   const res = await fetcher("https://api-data.line.me/v2/bot/message/" + id + "/content", {
     headers: { Authorization: "Bearer " + env.LINE_CHANNEL_ACCESS_TOKEN },
     signal: AbortSignal.timeout(3800),
-    redirect: "error",
+    redirect: "manual",
   });
   const mime = res.headers.get("content-type")?.split(";")[0] || "";
   if (
@@ -124,6 +125,9 @@ function media(env, io, state) {
 // shares a transaction. Only pseudonymous IDs and short-lived state enter storage.
 export function tables(db) {
   db(
+    "CREATE TABLE IF NOT EXISTS preferences(id TEXT PRIMARY KEY, city TEXT NOT NULL, paused INTEGER NOT NULL)",
+  );
+  db(
     "CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, data TEXT NOT NULL, until_ms INTEGER NOT NULL)",
   );
   db("CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY, until_ms INTEGER NOT NULL)");
@@ -159,6 +163,8 @@ export async function handle(e, env, db, fetcher = fetch, now = new Date()) {
   prune(db, time);
   if (!db("INSERT OR IGNORE INTO receipts VALUES(?,?) RETURNING id", eventId, time + 86400000).length)
     return "duplicate";
+  const prefId = await cityKey(env.MORNING_KEY || env.LINE_CHANNEL_SECRET, e.source.userId);
+  if (e.type === "unfollow") savePref(db, prefId, "", true);
   if (e.type === "unsend" || e.type === "unfollow") {
     db("DELETE FROM sessions WHERE id=?", id);
     return "cleared";
@@ -168,7 +174,11 @@ export async function handle(e, env, db, fetcher = fetch, now = new Date()) {
   // Only an explicitly configured owner may use grant-backed calls. Once a grant
   // window is configured the cap can be reduced, never raised above $45 here.
   const cap = Math.min(4500, Number(env.OPENAI_LIMIT_CENTS || 3000));
+  const pref = loadPref(db, prefId);
   const io = {
+    city: pref.city,
+    setCity: (city) => savePref(db, prefId, city, pref.paused),
+    pause: (value) => savePref(db, prefId, pref.city, value),
     fetch: fetcher,
     now,
     reserve: async (amount) => {
@@ -213,7 +223,7 @@ export async function handle(e, env, db, fetcher = fetch, now = new Date()) {
     headers: { Authorization: "Bearer " + env.LINE_CHANNEL_ACCESS_TOKEN, "Content-Type": "application/json" },
     body: JSON.stringify({ replyToken: e.replyToken, messages: messages.slice(0, 5) }),
     signal: AbortSignal.timeout(5800),
-    redirect: "error",
+    redirect: "manual",
   });
   if (!res.ok) throw Error("reply status " + res.status);
   if (Object.keys(state).length)

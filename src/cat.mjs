@@ -8,6 +8,7 @@ import {
   shift,
   NTU,
 } from "./calendar.mjs";
+import { weatherRequest } from "./places.mjs";
 import { generate, queryOnly, wantsSearch } from "./voice.mjs";
 
 export const text = (s) => ({ type: "text", text: String(s).trim().slice(0, 4900) });
@@ -82,14 +83,14 @@ function card(kicker, title, info, choices = [], url) {
 const menu = () =>
   card("小雲   /   窗邊值班中", "你回來啦。", "我剛剛什麼都沒碰。\n（筆還在往桌邊滾。）", [
     ["把筆接住", "接住筆"],
-    ["今天帶傘嗎", "台北天氣"],
+    ["今天帶傘嗎", "我的天氣"],
     ["看行事曆", "台大行事曆"],
     ["聽聽看", "叫一聲"],
   ]);
 export const help = () =>
   quick(
     text(
-      "打「查一下＋關鍵字」可以找資料。「台大行事曆」「明天天氣」直接查日期和預報。\n\n想找我玩就說「白球」「紙箱」「餵小雲」「小雲的秘密」或「叫一聲」。\n\n我只接續最近幾輪。打「忘掉剛才」可以清掉對話和遊戲。",
+      "打「查一下＋關鍵字」可以找資料。「台大行事曆」「明天天氣」直接查日期和預報。「更換城市」設定自己的預報地點。「暫停早報」關閉推播。\n\n想找我玩就說「白球」「紙箱」「餵小雲」「小雲的秘密」或「叫一聲」。\n\n我只接續最近幾輪。打「忘掉剛才」可以清掉對話和遊戲。",
     ),
     [
       ["找小雲", "小雲狀態"],
@@ -98,17 +99,17 @@ export const help = () =>
       ["照片", "貓照片"],
     ],
   );
-export async function forecast(iso, io) {
-  const response = await io.fetch(weatherUrl(), {
+export async function forecast(iso, io, city = "台北") {
+  const response = await io.fetch(weatherUrl(city), {
     signal: AbortSignal.timeout(5000),
     cf: { cacheTtl: 900, cacheEverything: true },
   });
   if (!response.ok) throw Error("weather");
-  return describeWeather(await response.json(), iso);
+  return describeWeather(await response.json(), iso, city);
 }
-export async function weatherCard(iso, io) {
+export async function weatherCard(iso, io, city = "台北") {
   try {
-    const w = await forecast(iso, io);
+    const w = await forecast(iso, io, city);
     const aside =
       w.rain >= 60
         ? "你拿傘。我顧你剛剛坐暖的那個位子。"
@@ -116,15 +117,24 @@ export async function weatherCard(iso, io) {
           ? "折傘放外袋。裡面我要坐。"
           : "窗邊有空。趁我還沒躺平。";
     return card(
-      "台北　 /　 Open-Meteo",
+      "窗邊氣象台　 /　 Open-Meteo",
       w.summary,
-      w.forecast + "\n\n" + aside,
-      [["換看行事曆", "台大行事曆"]],
+      w.forecast + (w.byTime ? "\n" + w.byTime : "") + "\n\n" + aside,
+      [
+        ["換看行事曆", "台大行事曆"],
+        ["更換城市", "更換城市"],
+      ],
       ["預報來源", "https://open-meteo.com/"],
     );
   } catch {
     return text(
-      "台北的預報剛剛沒拿到。先看氣象署的。\nhttps://www.cwa.gov.tw/V8/C/W/County/County.html?CID=63",
+      city +
+        "的預報剛剛沒拿到。" +
+        (city === "台北" ? "先看氣象署的。" : "") +
+        "\n" +
+        (city === "台北"
+          ? "https://www.cwa.gov.tw/V8/C/W/County/County.html?CID=63"
+          : "https://open-meteo.com/"),
     );
   }
 }
@@ -161,9 +171,36 @@ async function picture(env, io, idx) {
   } catch {
     /* Do not log request headers or URLs. */
   }
-  return [text("我的相簿今天打不開。這裡有一排跟我撞衫的。\nhttps://www.pexels.com/search/tuxedo%20cat/")];
+  const [path, credit, caption] = choose(
+    [
+      ["9/98/Scooter_Tuxedo.jpg", "LuckyJQ9 · Public domain", "這位連領巾都熨好了。"],
+      [
+        "6/6f/Cat_Tuxedo.jpg",
+        "Oogreenworld · CC BY-SA 3.0\nhttps://creativecommons.org/licenses/by-sa/3.0/",
+        "（把臉湊到旁邊。）你再看一次。",
+      ],
+      [
+        "a/ad/Tuxedo_cat.jpg",
+        "Orbiture · CC BY-SA 4.0\nhttps://creativecommons.org/licenses/by-sa/4.0/",
+        "跟我穿一樣。沒跟我說。",
+      ],
+    ],
+    idx,
+  );
+  const url = "https://upload.wikimedia.org/wikipedia/commons/" + path;
+  return [
+    { type: "image", originalContentUrl: url, previewImageUrl: url },
+    quick(
+      text(
+        caption + "\n\n📷 " + credit + "\nhttps://commons.wikimedia.org/wiki/File:" + path.split("/").at(-1),
+      ),
+      [
+        ["再一張", "貓照片"],
+        ["找小雲", "小雲"],
+      ],
+    ),
+  ];
 }
-
 const findings = [
   ["窗簾後面", "一截尾巴伸了出來，剛好壓在你拖鞋上。", "拉拖鞋", "動了一下拖鞋", "蹲下來", "蹲下來看"],
   ["沙發底下", "掉進去三顆白球。我撈出來四顆。", "數給我看", "數白球", "把多的藏起來", "藏白球"],
@@ -341,13 +378,24 @@ export async function respond(event, state, env, io) {
       ),
     ];
   }
+  if (/^(?:暫停早報|取消早報|停止推播|恢復早報|繼續早報)$/.test(t)) {
+    const paused = !/^(恢復|繼續)/.test(t);
+    if (!io.pause) return [text("這裡不能改早報設定。")];
+    io.pause(paused);
+    return [
+      text(paused ? "早報暫停了。要再收就說「恢復早報」。" : "已解除暫停。早報只會送給原先確認的收件人。"),
+    ];
+  }
+  const forecastRequest = weatherRequest(msg, t, io);
+  if (forecastRequest?.direct) return [forecastRequest.direct];
+  if (forecastRequest)
+    return [await weatherCard(forecastRequest.tomorrow ? shift(iso, 1) : iso, io, forecastRequest.city)];
   if (
-    /^(?:那|看|查|今天|明天|現在|台北|臺北|外面|出門|的|一下|會|要|嗎|怎樣|如何|帶|下|有|不|[\s?？,，])*(?:天氣|下雨|帶傘|氣溫|幾度)/.test(
-      t,
-    )
-  )
-    return [await weatherCard(t.includes("明天") ? shift(iso, 1) : iso, io)];
-  if (/行事曆|放假|寒假|暑假|假期|國定假日|期末考週|期中考週|哪天開學|何時開學|什麼時候開學/.test(t)) {
+    /行事曆|國定假日|期末考週|期中考週|哪天開學|何時開學|什麼時候開學/.test(t) ||
+    (/放假|寒假|暑假|假期/.test(t) &&
+      (/哪|何時|什麼時候|幾|時間|日期|今年|明年|嗎|？|[?0-9]|多久|查|還有|明天|今天/.test(t) ||
+        t.length <= 3))
+  ) {
     const date = t.match(/(?:^|[^\d])(?:(20\d\d)[年\/-])?(\d\d?)[月\/-](\d\d?)(?:日|號)?(?!\d)/);
     let target = shift(iso, t.includes("後天") ? 2 : t.includes("明天") ? 1 : 0);
     if (date) {
@@ -376,7 +424,7 @@ export async function respond(event, state, env, io) {
         "台大　 /　 台灣行事曆",
         "最近這幾天",
         calendarText(target, extra),
-        [["查台北天氣", "台北天氣"]],
+        [["我的天氣", "我的天氣"]],
         ["看台大行事曆", NTU],
       ),
     ];
