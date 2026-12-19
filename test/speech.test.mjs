@@ -49,7 +49,7 @@ test("voice cannot change a city, push preference, clear history or initiate an 
     ["恢复早报", "恢復早報"],
     ["忘掉剛才。", "忘掉剛才"],
     ["清除地點", "清除地點"],
-    ["查一下桌球新聞", "查一下 桌球新聞"],
+    ["查一下天文新聞", "查一下 天文新聞"],
   ]) {
     const [first] = await say(heard, state, io);
     assert.equal(first.quickReply?.items[0].action.text, want);

@@ -35,7 +35,6 @@ allowed = (
     "AUDIO_BASE_URL",
     "BASE_URL",
     "RENDER_EXTERNAL_URL",
-    "PEXELS_API_KEY",
     "MY_HOLIDAYS",
     "CAT_BIRTHDAY",
     "PATH",

@@ -11,6 +11,7 @@ import { apiInput, generate, queryOnly, publicSearch } from "../src/voice.mjs";
 
 const instant = new Date("2026-12-19T13:23Z");
 const env = {
+  CAT_BIRTHDAY: "2024-07-21",
   LINE_CHANNEL_SECRET: "test",
   LINE_CHANNEL_ACCESS_TOKEN: "test",
   AUDIO_BASE_URL: "https://example.com",
@@ -144,7 +145,7 @@ test("an active grant is owner-only, capped and put on cooldown after 429", asyn
 });
 test("explicit web queries omit history, demand references and prevent obvious identifiers", async () => {
   const state = { turns: [["mysecret", "ans"]] };
-  const req = apiInput("桌球賽程", state, "2026-12-19", 20, true);
+  const req = apiInput("足球賽程", state, "2026-12-19", 20, true);
   assert.equal(req.store, false);
   assert.equal(req.tools[0].type, "web_search");
   assert.doesNotMatch(JSON.stringify(req), /mysecret/);
@@ -162,7 +163,7 @@ test("explicit web queries omit history, demand references and prevent obvious i
               {
                 type: "output_text",
                 text: "賽程",
-                annotations: [{ type: "url_citation", url: "https://example.com/pong" }],
+                annotations: [{ type: "url_citation", url: "https://example.com/matches" }],
               },
             ],
           },
@@ -230,9 +231,6 @@ test("Taipei calendar accepts dates without year, infers next year and recognise
   assert.match(JSON.stringify(await say("12/25放假嗎？")), /行憲/);
   assert.match(JSON.stringify(await say("2月5日有放假嗎")), /除夕/);
   assert.match(JSON.stringify(await say("什麼時候開學")), /2027\/02\/22/);
-  const state = {};
-  for (const s of ["白球", "球往右彈"]) await say(s, state);
-  assert.match((await say("我回來了", state))[0].text, /還欠我一局/);
 });
 
 test("a provider error before delivery does not swallow an actual redelivery", async () => {

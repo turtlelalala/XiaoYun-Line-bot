@@ -229,7 +229,7 @@ export function brief({ date, w, calendar = false, days, origin, notice = "", cl
   return quick({ type: "flex", altText, contents }, [
     ["明天呢", "明天天氣"],
     ["更換城市"],
-    ...(calendar ? [["找小雲", "小雲"]] : []),
+    ...(calendar ? [["找小雲", "找小雲"]] : []),
   ]);
 }
 export function missingWeather(city, notice = "") {

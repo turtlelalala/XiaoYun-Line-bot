@@ -1,7 +1,7 @@
 import { cityChange, normalizeCityText } from "./places.mjs";
 import { queryOnly, wantsSearch } from "./voice.mjs";
 
-export const vocabulary = "台灣繁體中文。小雲，台北天氣、早報、台大行事曆、白球和紙箱。";
+export const vocabulary = "台灣繁體中文。小雲，台北天氣、早報、台大行事曆、玩球和紙箱。";
 
 // Keep ordinary chat intact. Strip an optional vocative in front of a request.
 // Never try to rewrite names mentioned in the middle of a sentence.
@@ -35,7 +35,7 @@ export function utterance(value, voice = false) {
   }
   t = t.replace(/^(?:小[雲昀]|阿雲)[，,、。！!\s]+(?=\S)/u, "");
   t = t.replace(
-    /^(?:小[雲昀]|阿雲)(?=台[北中南]|臺[北中南]|今天|明天|明早|陪我|早報|天氣|台大|臺大|白球|紙箱|幫我查)/u,
+    /^(?:小[雲昀]|阿雲)(?=台[北中南]|臺[北中南]|今天|明天|明早|陪我|早報|天氣|台大|臺大|白球|玩球|紙箱|幫我查)/u,
     "",
   );
   return t;

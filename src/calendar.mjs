@@ -139,8 +139,14 @@ export function calendarText(iso, extra = {}) {
     d.covered ? "各科考試和補課以老師公告為準。" : "這天超出台大 115 學年度資料範圍。",
   ].join("\n");
 }
-export function birthday(iso, born = "2024-08-17") {
-  if (!/^\d{4}-\d\d-\d\d$/.test(born)) born = "2024-08-17";
+export function birthday(iso, born) {
+  if (
+    !/^\d{4}-\d\d-\d\d$/.test(born || "") ||
+    born > iso ||
+    !Number.isFinite(Date.parse(born)) ||
+    shift(born, 0) !== born
+  )
+    return { age: "年輕成貓", isBirthday: false };
   let n =
     (Number(iso.slice(0, 4)) - Number(born.slice(0, 4))) * 12 +
     Number(iso.slice(5, 7)) -

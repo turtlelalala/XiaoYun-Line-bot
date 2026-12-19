@@ -1,7 +1,8 @@
 import { vocabulary } from "./speech.mjs";
 import { dateInTaipei } from "./calendar.mjs";
-import { generate, personality, runAI, hasGrant } from "./voice.mjs";
+import { generate, runAI, hasGrant } from "./voice.mjs";
 import { quick, text } from "./messages.mjs";
+import { personality, visibleText } from "./character.mjs";
 import { choose } from "./cat.mjs";
 export const sounds = {
   greeting_trill: 1274,
@@ -22,7 +23,7 @@ function audio(name, env) {
   };
 }
 export async function mediaReply(msg, t, state, env, io) {
-  if (/^(?:叫一聲|貓叫|呼嚕|聽呼嚕|再叫一次|喵一聲)$/.test(t))
+  if (/^(?:叫一聲|貓叫|呼嚕|呼嚕一下|聽呼嚕|再叫一次|喵一聲)$/.test(t))
     return [
       audio(
         t.includes("呼嚕")
@@ -117,7 +118,7 @@ export function media(env, io, state) {
     const open = await generate({ t, iso, hour, state, env, io, photo });
     if (open || !freeAI) return open;
     const messages = [
-      { role: "system", content: personality(iso, hour, state, env.CAT_BIRTHDAY) },
+      { role: "system", content: personality(iso, hour, env.CAT_BIRTHDAY) },
       {
         role: "user",
         content: [
@@ -128,6 +129,6 @@ export function media(env, io, state) {
     ];
     const r = await runAI(env.AI, "@cf/google/gemma-4-26b-a4b-it", { messages, max_tokens: 480 });
     const out = r?.response || r?.choices?.[0]?.message?.content;
-    return typeof out === "string" ? out.trim().slice(0, 500) : "";
+    return visibleText(out).slice(0, 500);
   };
 }

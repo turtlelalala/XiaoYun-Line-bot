@@ -1,17 +1,23 @@
 # 小雲的窗台
 
-小雲是綠眼睛的黑白賓士貓。打「小雲」叫他，或直接在 LINE 一對一聊天室說話。
+小雲是綠眼睛的黑白賓士貓。直接叫「小雲」，牠會應聲。傳「找小雲」開窗邊的互動卡，傳「功能」看選單。
 
 | 想做的事 | 可以傳 |
 | --- | --- |
 | 看哪段時間會下雨 | 幾點會下雨、明天台大天氣、那晚上七點呢 |
 | 變更預報點 | 更換城市、天氣設為大安區、清除地點 |
 | 查校曆與假日 | 期末考週、台大什麼時候放寒假、12/25 放假嗎 |
-| 跟小雲玩 | 白球、小雲狀態、紙箱、餵小雲、陪我一下、呼嚕 |
-| 查公開資料 | 查一下 乒乓球、查一下 最新桌球新聞 |
+| 跟小雲玩 | 玩球、小雲狀態、紙箱、餵小雲、陪我一下、呼嚕 |
+| 查公開資料 | 查一下 賓士貓、查一下 最新天文新聞 |
 | 控制聊天與推播 | 功能、忘掉剛才、暫停早報、恢復早報 |
 
 指名地點只查一次，十五分鐘內可接著問同一個地方。傳 LINE 位置會先顯示附近預報點，再由你確認。只存選定的地名，不存座標、地址或追蹤行蹤。語音也能查。涉及改設定、清記憶、搜尋的語音要求，需點按確認才生效。
+
+## 跟小雲說話
+
+牠慢熟，熟了會自己跑來鬧你。撲空了還想試，被誇會有點不好意思。你說累，牠也可以安靜待著。
+
+「我回來了」「摸摸」和「陪我一下」會接著前面聊。只有點按或輸入完整的遊戲指令才會開卡片。「紙箱都破了，你還要睡？」是聊天。剛才玩的內容和結果可在十五分鐘內接著問，戰績保留到本次對話清除為止。舊的「白球」按鈕仍可用。
 
 ## 早報怎麼讀
 
@@ -28,7 +34,8 @@
 | --- | --- |
 | 預報來源、城市、判讀時段 | [forecast](src/forecast.mjs)、[places](src/places.mjs)、[rain](src/rain.mjs) |
 | 查天氣、校曆、早報內容、版面 | [weather](src/weather.mjs)、[calendar](src/calendar.mjs)、[digest](src/digest.mjs)、[brief](src/brief.mjs) |
-| 訊息分流、個性、互動、語音與圖片 | [respond](src/respond.mjs)、[voice](src/voice.mjs)、[cat](src/cat.mjs)、[speech](src/speech.mjs)、[media](src/media.mjs) |
+| 性格、對話、遊戲 | [character](src/character.mjs)、[respond](src/respond.mjs)、[cat](src/cat.mjs) |
+| 模型與搜尋、語音與圖片 | [voice](src/voice.mjs)、[speech](src/speech.mjs)、[media](src/media.mjs) |
 | 收件、去重、用量、發送 | [worker](src/worker.mjs)、[line](src/line.mjs)、[line-api](src/line-api.mjs)、[delivery](src/delivery.mjs) |
 | 名單、偏好與密鑰處理 | [schedule](src/schedule.mjs)、[preferences](src/preferences.mjs)、[vault](src/vault.mjs) |
 
@@ -37,7 +44,7 @@
 ## 部署和驗證
 
 1. Node 24 執行 `npm test`。Render 相容層使用 Python 3.12，安裝 requirements.txt 後執行 `python -m unittest discover -s test`。本機測試使用模擬服務。
-2. 在 Workers Free 設定 LINE_CHANNEL_SECRET、LINE_CHANNEL_ACCESS_TOKEN。雙人模式另需 MORNING_KEY 和 DELIVERY_SEAL，後者用獨立的 32 個隨機位元組經 Base64 編碼。CAT_BIRTHDAY、KNOWN_DATE、MY_HOLIDAYS 為選填。所有個人設定放 Secrets。
+2. 在 Workers Free 設定 LINE_CHANNEL_SECRET、LINE_CHANNEL_ACCESS_TOKEN。雙人模式另需 MORNING_KEY 和 DELIVERY_SEAL，後者用獨立的 32 個隨機位元組經 Base64 編碼。CAT_BIRTHDAY、KNOWN_DATE、MY_HOLIDAYS 為選填。所有個人設定放 Secrets。CAT_BIRTHDAY 用 YYYY-MM-DD，未填時不估生日。模型只會看到算好的年齡。
 3. 用 Wrangler 部署 [wrangler.toml](wrangler.toml)，保留既有變數。AUDIO_BASE_URL 為自己的 HTTPS 根網址，CHAT_ROSTER 設為 on 可限制在完成核對的名單。單人模式可另限 YOUR_LINE_USER_ID。將 LINE webhook 指到 /callback，驗證空事件。
 4. 在[早報備援庫](https://github.com/turtlelalala/XiaoYun-Line-bot-Pusher)設定名單並執行手動驗證。Worker 每天 08:17 投遞，08:37 重試。GitHub 08:27 只替已登記直接 ID 者備援。三次共用日期與角色的重試識別碼。延至中午即跳過。更新共用程式後，同步調整三個相關庫 workflow 的固定版本。
 5. 如需切回 Render，使用 `gunicorn app:app`，先重驗 webhook。免費主機閒置會休眠，暫存 SQLite 重啟即失去狀態。切換入口前另行處理名單和推播，兩個平台不共用儲存空間。
@@ -45,6 +52,6 @@
 ## 隱私與用量
 
 - /callback 核對 LINE 簽章。/schedule 和 /morning 只接受限時簽章，手動驗證不能發報。名單以加密代號保存。邀請須由收到邀請且符合指定顯示名稱的帳號在 30 天內回覆。暫停或封鎖會撤下加密收件代號。
-- 每個聊天室各留八輪短文字。閒置 24 小時後清理，收回訊息、封鎖或傳「忘掉剛才」可清除對話與遊戲。地點和訂閱偏好分開存放。照片、音檔不寫入資料庫。搜尋僅傳查詢詞，請勿輸入個資。免費搜尋使用 Google News RSS 或維基百科。
-- FREE_AI 設為 on 時，選用 Workers AI 的 GPT-OSS 120B、Gemma 4 和 Whisper，會將相關內容交給模型服務。額度不足時使用本地回覆。一般回覆只用 reply token，失敗不轉成推播。
+- 每個聊天室各留最近八輪短文字，含短期遊戲內容。閒置 24 小時後清理，收回訊息、封鎖或傳「忘掉剛才」可清除對話與遊戲。地點和訂閱偏好分開存放。照片、音檔不寫入資料庫。搜尋僅傳查詢詞，請勿輸入個資。免費搜尋使用 Google News RSS 或維基百科。
+- FREE_AI 設為 on 時，聊天由 Workers AI 的 [Qwen 3.8 27B](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/) 使用 low 推理，照片用 Gemma 4，語音用 Whisper。相關內容會交給模型服務。遇到逾時或[免費額度](https://developers.cloudflare.com/workers-ai/platform/pricing/)用完時，聊天改用本地短回覆，遊戲、校曆與天氣各自運作。一般回覆只用 reply token，失敗不轉成推播。
 - OpenAI Responses API 預設關閉。只有確認有補助且不會自動扣款的獨立單人環境才考慮使用。需 YOUR_LINE_USER_ID、OPENAI_API_KEY、OPENAI_MODE 設為 grants 及含時區的 OPENAI_GRANT_UNTIL。預扣估值無法替代帳戶實際計費控制。

@@ -68,9 +68,10 @@ test("daily layouts fit the LINE size budget and each shortcut routes locally", 
     const state = {};
     const [result] = await respond({ type: "message", message: { type: "text", text: t } }, state, {}, io);
     assert.ok(result);
-    assert.equal(state.turns, undefined);
+    if (t === "找小雲") assert.equal(state.turns[0][1], result.altText);
+    else assert.equal(state.turns, undefined);
   }
-  assert.deepEqual([...commands], ["明天天氣", "更換城市", "小雲"]);
+  assert.deepEqual([...commands], ["明天天氣", "更換城市", "找小雲"]);
 });
 test("asking for this cat's photo never selects another cat", async () => {
   for (const text of ["小雲照片", "小昀的照片", "給我看你的照片"]) {

@@ -38,7 +38,7 @@ export async function validate(env, io = { fetch }, probe = false) {
     await request("message/validate/push", { messages });
   }
   for (const items of [
-    ["小雲", "白球", "餵小雲", "小雲的秘密", "小雲狀態"],
+    ["找小雲", "玩球", "餵小雲", "小雲的秘密", "小雲狀態"],
     ["功能", "台大行事曆", "台北天氣", "呼嚕", "更換城市"],
   ]) {
     const messages = [];
@@ -54,7 +54,7 @@ export async function validate(env, io = { fetch }, probe = false) {
     await request("message/validate/reply", { messages });
   }
   const spoken = [];
-  for (const phrase of ["天氣設為台中。", "暫停早報", "清除記憶", "查一下桌球新聞", "台大什麼時候放寒假？"]) {
+  for (const phrase of ["天氣設為台中。", "暫停早報", "清除記憶", "查一下天文新聞", "台大什麼時候放寒假？"]) {
     const [message] = await respond(
       { type: "message", message: { type: "audio", id: "sample" } },
       {},

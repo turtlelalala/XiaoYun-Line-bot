@@ -5,8 +5,8 @@ import { day, calendarText, dateInTaipei, birthday, shift } from "../src/calenda
 test("UTC rollover is Taipei midnight", () => {
   assert.equal(dateInTaipei(new Date("2026-12-24T16:00Z")), "2026-12-25");
   assert.equal(shift("2026-12-31", 1), "2027-01-01");
-  assert.equal(birthday("2026-12-19").age, "2 歲 4 個月");
-  assert.equal(birthday("2027-08-17").isBirthday, true);
+  assert.equal(birthday("2026-12-19", "2024-07-21").age, "2 歲 4 個月");
+  assert.equal(birthday("2027-07-21", "2024-07-21").isBirthday, true);
 });
 test("campus and national calendars remain distinct", () => {
   assert.match(calendarText("2026-12-19"), /12\/21.*期末/);
@@ -44,4 +44,11 @@ test("Open-Meteo keeps snow showers separate from rain and rejects unknown or im
   assert.equal(check(80).condition, "陣雨");
   assert.throws(() => check(87));
   assert.throws(() => check(3, 101));
+});
+
+test("only a private, valid date sets an exact age and birthday", () => {
+  for (const value of [null, undefined, "2023-02-30", "2030-10-04", "bad", ""]) {
+    assert.deepEqual(birthday("2026-10-04", value), { age: "年輕成貓", isBirthday: false });
+  }
+  assert.deepEqual(birthday("2026-10-04", "2023-10-04"), { age: "3 歲", isBirthday: true });
 });

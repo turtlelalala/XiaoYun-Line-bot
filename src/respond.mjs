@@ -2,7 +2,8 @@ import { dateInTaipei, calendarReply } from "./calendar.mjs";
 import { weatherReply } from "./weather.mjs";
 import { utterance, confirmSpoken, pauseRequest } from "./speech.mjs";
 import { quick, text } from "./messages.mjs";
-import { catReply, menu, help, fallback } from "./cat.mjs";
+import { catReply, menu, help } from "./cat.mjs";
+import { fallback, introduction, remember, say } from "./character.mjs";
 import { mediaReply } from "./media.mjs";
 import { generate, queryOnly, wantsSearch } from "./voice.mjs";
 
@@ -15,6 +16,8 @@ export async function respond(event, state, env, io) {
   if (event.type !== "message") return [];
   const voice = msg.type === "audio";
   const t = utterance(voice ? await io.listen?.(msg.id) : msg.text, voice);
+  const identity = introduction(t);
+  if (identity) return [text(identity)];
   if (voice) {
     if (!t) return [text("這段沒聽清楚。可以打字給我嗎？")];
     const action = confirmSpoken(t);
@@ -31,6 +34,10 @@ export async function respond(event, state, env, io) {
   }
   state.count = (state.count || 0) + 1;
   const n = now.valueOf();
+  if (!(state.playUntil > n)) {
+    for (const key of ["playUntil", "activity", "ball", "scene", "lastThrow"]) delete state[key];
+  }
+  if (state.turns) state.turns = state.turns.filter(([, , until]) => !until || until > n);
   const prior = state.forecast;
   delete state.forecast;
   const fromMorning = io.morningToday && state.morningSeen !== iso;
@@ -57,8 +64,8 @@ export async function respond(event, state, env, io) {
   const answer =
     (await generate({ t: query, iso, hour, state, search, env, io })) || fallback(t, state, hour);
   if (!search) {
-    state.turns = [...(state.turns || []), [t.slice(0, 320), answer.slice(0, 320)]].slice(-8);
-    state.ball = false;
+    remember(state, t, answer);
+    delete state.activity;
   }
-  return [text(answer)];
+  return [say(t, answer)];
 }
