@@ -1,3 +1,4 @@
+import { forecastSample } from "./weather-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -60,10 +61,14 @@ async function fixture() {
       return Response.json({ userId, displayName: userId === guest ? "Test guest" : "Another profile" });
     }
     if (url.endsWith("/reply")) replies.push(JSON.parse(req.body));
+    if (url.includes("open-meteo")) return forecastSample();
     if (url.endsWith("/info")) return Response.json({ displayName: "小雲" });
     if (url.endsWith("/quota")) return Response.json({ type: "limited", value: 500 });
     if (url.endsWith("/consumption")) return Response.json({ totalUsage: 0 });
-    if (url.endsWith("/push")) pushes.push(JSON.parse(req.body));
+    if (url.endsWith("/push")) {
+      pushes.push(JSON.parse(req.body));
+      return Response.json({ sentMessages: [{ id: "stub" }] });
+    }
     return Response.json({});
   };
   const say = (userId, text, when = instant, eventId = crypto.randomUUID(), kind = "message") =>
@@ -121,7 +126,7 @@ test("owner bootstraps without a new message, guest receives weather only and ca
     pushes.map((m) => m.to),
     [primary, guest],
   );
-  assert.match(pushes[0].messages[0].text, /行憲/);
+  assert.match(JSON.stringify(pushes[0].messages), /行憲/);
   assert.doesNotMatch(JSON.stringify(pushes[1]), /行憲|台大|紀念日/);
   await say(guest, "暫停早報", tomorrow);
   await sync({}, tomorrow.valueOf() + 10);

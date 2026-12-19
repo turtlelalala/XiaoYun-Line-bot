@@ -1,4 +1,4 @@
-import { weatherRequest } from "./places.mjs";
+import { cityChange, normalizeCityText } from "./places.mjs";
 import { queryOnly, wantsSearch } from "./voice.mjs";
 
 export const vocabulary = "台灣繁體中文。小雲，台北天氣、早報、台大行事曆、白球和紙箱。";
@@ -39,21 +39,22 @@ export function utterance(value, voice = false) {
   return t;
 }
 
+export function pauseRequest(t) {
+  if (/^(?:暫停早報|取消早報|停止推播)$/.test(t)) return true;
+  if (/^(?:恢復早報|繼續早報)$/.test(t)) return false;
+  return null;
+}
+
 // A recognition error should never change a saved preference, remove conversation
 // state or send a spoken query to a search service. Only tapping the reply or
 // typing it invokes the ordinary text path.
-export function confirmSpoken(t, city) {
+export function confirmSpoken(t) {
   if (/^(?:忘掉剛才|清除記憶|\/forget)$/.test(t)) return ["忘掉剛才", "清除短期對話"];
-  if (/^(?:暫停早報|取消早報|停止推播)$/.test(t)) return ["暫停早報", "確認暫停"];
-  if (/^(?:恢復早報|繼續早報)$/.test(t)) return ["恢復早報", "確認恢復"];
-  let picked;
-  weatherRequest({ type: "text" }, t, {
-    city,
-    setCity: (v) => {
-      picked = v;
-    },
-  });
-  if (picked !== undefined) return picked ? ["天氣設為" + picked, "改成" + picked] : ["清除地點", "清除地點"];
+  if (pauseRequest(t) === true) return ["暫停早報", "確認暫停"];
+  if (pauseRequest(t) === false) return ["恢復早報", "確認恢復"];
+  const picked = cityChange(normalizeCityText(t));
+  if (typeof picked === "string")
+    return picked ? ["天氣設為" + picked, "改成" + picked] : ["清除地點", "清除地點"];
   if (wantsSearch(t)) {
     const q = queryOnly(t);
     if (q) return ["查一下 " + q, "確認搜尋"];

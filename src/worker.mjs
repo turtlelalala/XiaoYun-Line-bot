@@ -1,7 +1,8 @@
-import { scheduleTable, register, deliverMorning } from "./schedule.mjs";
+import { scheduleTable, register, deliverMorning, slotFor } from "./schedule.mjs";
 import { dateInTaipei } from "./calendar.mjs";
 import { readRequest, loadPref, scheduleRequest } from "./preferences.mjs";
-import { verify, eligible, handle, tables, prune } from "./line.mjs";
+import { verify } from "./vault.mjs";
+import { eligible, handle, tables, prune } from "./line.mjs";
 
 export class Inbox {
   constructor(ctx, env) {
@@ -10,7 +11,7 @@ export class Inbox {
     this.db = (q, ...args) => ctx.storage.sql.exec(q, ...args).toArray();
     tables(this.db);
     scheduleTable(this.db);
-    this.queue = Promise.resolve();
+    this.queues = new Map();
   }
   async fetch(req) {
     const path = new URL(req.url).pathname;
@@ -25,10 +26,7 @@ export class Inbox {
     }
     if (path === "/preference") {
       const id = await req.text();
-      const row = this.db(
-        "SELECT slot,mode,sent,sealed IS NOT NULL AS ready FROM delivery WHERE tag=?",
-        id,
-      )[0];
+      const row = slotFor(this.db, id);
       const sent = row?.sent === dateInTaipei();
       return Response.json(
         { ...loadPref(this.db, id), sent, slot: row?.slot, mode: row?.mode, ready: row?.ready === 1 },
@@ -37,14 +35,20 @@ export class Inbox {
     }
     const e = await req.json();
     const cfg = { ...this.env, AUDIO_BASE_URL: this.env.AUDIO_BASE_URL || this.env.PUBLIC_ORIGIN };
-    const result = this.queue.then(() => handle(e, cfg, this.db));
-    this.queue = result.catch(() => {});
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 3600000);
+    // Only serialize events that read and write the same conversation.
+    const key = e.source.userId;
+    const previous = this.queues.get(key) ?? Promise.resolve();
+    const result = previous.then(() => handle(e, cfg, this.db));
+    const tail = result.catch(() => {});
+    this.queues.set(key, tail);
     try {
+      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 3600000);
       await result;
       return new Response("ok");
     } catch {
       return new Response("failed", { status: 502 });
+    } finally {
+      if (this.queues.get(key) === tail) this.queues.delete(key);
     }
   }
   async alarm() {
@@ -106,17 +110,20 @@ export default {
     const list = body.events.filter((e) => eligible(e, env));
     if (list.length) {
       const inbox = env.INBOX.get(env.INBOX.idFromName("line"));
-      ctx.waitUntil(
-        (async () => {
-          for (const e of list) {
-            const r = await inbox.fetch("https://internal/event", {
-              method: "POST",
-              body: JSON.stringify(e),
-            });
-            if (!r.ok) console.warn("LINE delivery failed");
-          }
-        })(),
-      );
+      // Forward chats independently. Within one batch, submit events in arrival order.
+      for (const events of Map.groupBy(list, (e) => e.source.userId).values()) {
+        ctx.waitUntil(
+          (async () => {
+            for (const e of events) {
+              const r = await inbox.fetch("https://internal/event", {
+                method: "POST",
+                body: JSON.stringify(e),
+              });
+              if (!r.ok) console.warn("LINE delivery failed");
+            }
+          })(),
+        );
+      }
     }
     return new Response("OK");
   },

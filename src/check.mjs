@@ -1,24 +1,42 @@
-import { respond } from "./cat.mjs";
-import { run } from "./digest.mjs";
+import { townUrl } from "./forecast.mjs";
+import { respond } from "./respond.mjs";
+import { digest } from "./digest.mjs";
+import { dateInTaipei } from "./calendar.mjs";
+import { lineApi, pushAllowance } from "./line-api.mjs";
 
 // Operator-triggered validation only. No message is sent to a LINE user.
 // Never print provider bodies, the callback URL, channel details or quota counts.
 export async function validate(env, io = { fetch }, probe = false) {
-  const status = await run({ ...env, ACTION: "verify" }, io);
-  const request = async (op, body) => {
-    const r = await io.fetch("https://api.line.me/v2/bot/" + op, {
-      method: body ? "POST" : "GET",
-      headers: {
-        Authorization: "Bearer " + env.LINE_CHANNEL_ACCESS_TOKEN,
-        "Content-Type": "application/json",
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(9000),
-      redirect: "manual",
-    });
-    if (!r.ok) throw Error("validation failed");
-    return r.json();
+  const available = await pushAllowance(env, io.fetch);
+  const request = (op, body) => lineApi(env, io.fetch, op, body);
+  const date = dateInTaipei(io.now);
+  // Exercise full cards during a weather outage, too. Never send the fixture.
+  const example = (place, source, url, values) => ({
+    place,
+    source,
+    url,
+    min: 14,
+    max: 16,
+    degrees: "14–16°C",
+    condition: "短暫雨",
+    rain: 90,
+    periods: values.map((rain, i) => ({ start: 6 + i * 3, end: 9 + i * 3, rain })),
+  });
+  const sample = {
+    forecasts: new Map([
+      ["台北", example("台北・信義區", "中央氣象署", townUrl("6300200"), [90, 80, 70, 60, 40, 20])],
+      ["吉隆坡", example("吉隆坡", "Open-Meteo", "https://open-meteo.com/", [90, 10, 20, 85, 40, 20])],
+    ]),
   };
+  for (const cfg of [{}, { WEATHER_ONLY: true, CITY: "吉隆坡" }]) {
+    const messages = await digest(
+      date,
+      { ...cfg, CAT_BIRTHDAY: date, PUBLIC_ORIGIN: env.MORNING_ORIGIN },
+      sample,
+    );
+    if (messages[0].type !== "flex") throw Error("missing card");
+    await request("message/validate/push", { messages });
+  }
   for (const items of [
     ["小雲", "白球", "餵小雲", "小雲的秘密", "小雲狀態"],
     ["功能", "台大行事曆", "台北天氣", "呼嚕", "更換城市"],
@@ -52,5 +70,5 @@ export async function validate(env, io = { fetch }, probe = false) {
     const result = await request("channel/webhook/test", {});
     if (!result.success || Number(result.statusCode) !== 200) throw Error("webhook not ready");
   }
-  return status;
+  return available ? "validated" : "validated-reply-only";
 }

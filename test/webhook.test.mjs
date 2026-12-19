@@ -106,3 +106,60 @@ test("signed webhook from invitation to threaded replies, non-delivery readback 
   assert.equal(actual.length, 4);
   assert.equal((await pref(guest)).slot, undefined);
 });
+
+test("a slow reply in one chat does not block another chat or reorder the same chat", async (t) => {
+  const conn = new DatabaseSync(":memory:");
+  t.after(() => conn.close());
+  const store = {
+    sql: { exec: (q, ...args) => ({ toArray: () => conn.prepare(q).all(...args) }) },
+    getAlarm: async () => 1,
+  };
+  const inbox = new Inbox(
+    { storage: store },
+    { LINE_CHANNEL_SECRET: "test", LINE_CHANNEL_ACCESS_TOKEN: "test" },
+  );
+  const release = Promise.withResolvers(),
+    started = Promise.withResolvers();
+  const replies = [];
+  t.mock.method(globalThis, "fetch", async (_, { body }) => {
+    const { replyToken } = JSON.parse(body);
+    replies.push(replyToken);
+    if (replyToken === "first") {
+      started.resolve();
+      await release.promise;
+    }
+    return Response.json({});
+  });
+  const send = (userId, replyToken) =>
+    inbox.fetch(
+      new Request("https://internal/event", {
+        method: "POST",
+        body: JSON.stringify({
+          type: "message",
+          source: { type: "user", userId },
+          message: { type: "text", text: "白球" },
+          replyToken,
+          webhookEventId: replyToken,
+        }),
+      }),
+    );
+  const a = send("A", "first");
+  await started.promise;
+  const b = send("A", "second"),
+    other = send("B", "other");
+  let timer;
+  try {
+    await Promise.race([
+      other,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 750);
+      }),
+    ]);
+    assert.deepEqual(replies, ["first", "other"]);
+  } finally {
+    clearTimeout(timer);
+    release.resolve();
+    await Promise.all([a, b, other]);
+  }
+  assert.deepEqual(replies, ["first", "other", "second"]);
+});

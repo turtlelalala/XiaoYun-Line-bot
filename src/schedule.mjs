@@ -1,6 +1,7 @@
 import { seal, unseal } from "./vault.mjs";
 import { cityKey, inviteKey, loadPref } from "./preferences.mjs";
-import { run } from "./digest.mjs";
+import { morningBatch } from "./delivery.mjs";
+import { validUid, profile } from "./line-api.mjs";
 import { dateInTaipei } from "./calendar.mjs";
 
 export function scheduleTable(db) {
@@ -53,10 +54,10 @@ export function invitationCode(event) {
   );
 }
 export function slotFor(db, tag) {
-  return db("SELECT slot,mode,sent FROM delivery WHERE tag=?", tag)[0];
+  return db("SELECT slot,mode,sent,sealed IS NOT NULL AS ready FROM delivery WHERE tag=?", tag)[0];
 }
 export async function claimInvite(db, env, uid, tag, code, fetcher, time) {
-  if (!env.DELIVERY_SEAL || !env.MORNING_KEY || !code || !/^U[a-f0-9]{32}$/.test(uid)) return false;
+  if (!env.DELIVERY_SEAL || !env.MORNING_KEY || !code || !validUid(uid)) return false;
   const invitation = db("SELECT * FROM invitations WHERE slot='guest' AND expires>?", time)[0];
   const owner = db("SELECT * FROM delivery WHERE slot='owner'")[0];
   if (
@@ -66,16 +67,9 @@ export async function claimInvite(db, env, uid, tag, code, fetcher, time) {
     db("SELECT 1 FROM delivery WHERE slot='guest'").length
   )
     return false;
-  const res = await fetcher("https://api.line.me/v2/bot/profile/" + uid, {
-    method: "GET",
-    headers: { Authorization: "Bearer " + env.LINE_CHANNEL_ACCESS_TOKEN },
-    redirect: "manual",
-    signal: AbortSignal.timeout(4500),
-  });
-  if (!res.ok) return false;
-  const p = await res.json();
-  if (p?.userId !== uid || typeof p?.displayName !== "string" || !p.displayName.trim()) return false;
-  const verifier = await inviteKey(env.MORNING_KEY, p.displayName, code);
+  const name = await profile(env, fetcher, uid);
+  if (!name) return false;
+  const verifier = await inviteKey(env.MORNING_KEY, name, code);
   if (verifier !== invitation.verifier) return false;
   const sealed = await seal(env.DELIVERY_SEAL, tag, uid);
   // The insert and both guards share one atomic SQL statement. Recheck after the profile lookup.
@@ -98,12 +92,13 @@ export async function enrol(db, env, tag, uid, remove) {
     db("UPDATE delivery SET sealed=NULL WHERE tag=?", tag);
     return;
   }
-  if (row.sealed || !env.DELIVERY_SEAL || !/^U[a-f0-9]{32}$/i.test(uid)) return;
+  if (row.sealed || !env.DELIVERY_SEAL || !validUid(uid)) return;
   const sealed = await seal(env.DELIVERY_SEAL, tag, uid);
   db("UPDATE delivery SET sealed=? WHERE tag=?", sealed, tag);
 }
 export async function deliverMorning(db, env, io = { fetch }, now = new Date()) {
   const date = dateInTaipei(now);
+  const send = morningBatch(env, io, now);
   let failed = false;
   for (const row of db("SELECT * FROM delivery WHERE sealed IS NOT NULL ORDER BY slot DESC")) {
     try {
@@ -112,33 +107,18 @@ export async function deliverMorning(db, env, io = { fetch }, now = new Date()) 
       if (pref.paused) continue;
       const uid = await unseal(env.DELIVERY_SEAL, row.tag, row.sealed);
       if ((await cityKey(env.MORNING_KEY, uid)) !== row.tag) throw Error("recipient mismatch");
-      const result = await run(
-        {
-          LINE_CHANNEL_ACCESS_TOKEN: env.LINE_CHANNEL_ACCESS_TOKEN,
-          YOUR_LINE_USER_ID: uid,
-          KNOWN_DATE: env.KNOWN_DATE,
-          CAT_BIRTHDAY: env.CAT_BIRTHDAY,
-          PUSH_MODE: row.mode,
-          ACTION: "scheduled",
-          CITY: pref.city,
-          WEATHER_ONLY: row.slot === "guest",
-        },
-        {
-          ...io,
-          canSend: () => {
-            const check = db("SELECT * FROM delivery WHERE slot=? AND tag=?", row.slot, row.tag)[0];
-            const current = loadPref(db, row.tag);
-            return (
-              !!check?.sealed &&
-              check.sent !== date &&
-              check.mode === row.mode &&
-              !current.paused &&
-              current.city === pref.city
-            );
-          },
-        },
-        now,
-      );
+      const result = await send({ ...row, uid, city: pref.city }, () => {
+        const check = slotFor(db, row.tag);
+        const current = loadPref(db, row.tag);
+        return (
+          check?.ready &&
+          check.slot === row.slot &&
+          check.sent !== date &&
+          check.mode === row.mode &&
+          !current.paused &&
+          current.city === pref.city
+        );
+      });
       if (result === "accepted" || result === "duplicate")
         db("UPDATE delivery SET sent=? WHERE slot=? AND tag=?", date, row.slot, row.tag);
     } catch {

@@ -1,3 +1,4 @@
+import { forecastSample } from "./weather-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -44,10 +45,14 @@ function mock() {
   return {
     pushes,
     fetch: async (u, opts) => {
+      if (u.includes("open-meteo")) return forecastSample();
       if (u.endsWith("/info")) return Response.json({ displayName: "小雲" });
       if (u.endsWith("/quota")) return Response.json({ type: "limited", value: 500 });
       if (u.endsWith("/consumption")) return Response.json({ totalUsage: 0 });
-      if (u.endsWith("/push")) pushes.push(JSON.parse(opts.body));
+      if (u.endsWith("/push")) {
+        pushes.push(JSON.parse(opts.body));
+        return Response.json({ sentMessages: [{ id: "stub" }] });
+      }
       return Response.json({});
     },
   };
@@ -84,8 +89,8 @@ test("private daily roster binds only approved webhooks. Daily fallback can tell
     io.pushes.map((m) => m.to),
     [primary, guest],
   );
-  assert.match(io.pushes[0].messages[0].text, /行憲/);
-  assert.doesNotMatch(io.pushes[1].messages[0].text, /行憲/);
+  assert.match(JSON.stringify(io.pushes[0].messages), /行憲/);
+  assert.doesNotMatch(JSON.stringify(io.pushes[1].messages), /行憲/);
   assert.ok(db("SELECT * FROM delivery").every((r) => r.sent === "2026-12-25"));
   await say(primary, "暫停早報");
   assert.equal(db("SELECT sealed FROM delivery WHERE slot='owner'")[0].sealed, null);

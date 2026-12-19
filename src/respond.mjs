@@ -1,0 +1,64 @@
+import { dateInTaipei, calendarReply } from "./calendar.mjs";
+import { weatherReply } from "./weather.mjs";
+import { utterance, confirmSpoken, pauseRequest } from "./speech.mjs";
+import { quick, text } from "./messages.mjs";
+import { catReply, menu, help, fallback } from "./cat.mjs";
+import { mediaReply } from "./media.mjs";
+import { generate, queryOnly, wantsSearch } from "./voice.mjs";
+
+export async function respond(event, state, env, io) {
+  const now = io.now || new Date(),
+    iso = dateInTaipei(now),
+    hour = (now.getUTCHours() + 8) % 24;
+  const msg = event.message || {};
+  if (event.type === "follow") return [menu()];
+  if (event.type !== "message") return [];
+  const voice = msg.type === "audio";
+  const t = utterance(voice ? await io.listen?.(msg.id) : msg.text, voice);
+  if (voice) {
+    if (!t) return [text("這段沒聽清楚。可以打字給我嗎？")];
+    const action = confirmSpoken(t);
+    if (action) {
+      const [command, label] = action;
+      return [
+        quick(text("我聽到「" + command + "」。按下面才會執行，聽錯的話可以直接重說。"), [[label, command]]),
+      ];
+    }
+  }
+  if (/^(?:忘掉剛才|清除記憶|\/forget)$/.test(t)) {
+    for (const key of Object.keys(state)) delete state[key];
+    return [text("剛剛聊天和玩的紀錄都清掉了。")];
+  }
+  state.count = (state.count || 0) + 1;
+  const n = now.valueOf();
+  const prior = state.forecast;
+  delete state.forecast;
+  const fromMorning = io.morningToday && state.morningSeen !== iso;
+  if (fromMorning) state.morningSeen = iso;
+  const paused = pauseRequest(t);
+  if (paused !== null) {
+    if (!io.pause) return [text("這裡不能改早報設定。")];
+    await io.pause(paused);
+    return [
+      text(paused ? "早報暫停了。要再收就說「恢復早報」。" : "已解除暫停。早報只會送給原先確認的收件人。"),
+    ];
+  }
+  if (/^(?:功能|選單|menu|help|\/help|怎麼玩)$/i.test(t)) return [help()];
+  const reply =
+    (await weatherReply(msg, t, state, io, iso, n, prior, fromMorning)) ||
+    calendarReply(t, iso, env) ||
+    catReply(t, state, n, iso, hour, env.CAT_BIRTHDAY) ||
+    (await mediaReply(msg, t, state, env, io));
+  if (reply) return reply;
+  if (!t) return [help()];
+  const search = wantsSearch(t);
+  const query = search ? queryOnly(t) : t;
+  if (!query) return [text("給我幾個公開的關鍵字就好。帳號和電話不用貼。")];
+  const answer =
+    (await generate({ t: query, iso, hour, state, search, env, io })) || fallback(t, state, hour);
+  if (!search) {
+    state.turns = [...(state.turns || []), [t.slice(0, 320), answer.slice(0, 320)]].slice(-8);
+    state.ball = false;
+  }
+  return [text(answer)];
+}

@@ -22,3 +22,25 @@ export async function unseal(secret, context, sealed) {
   );
   return new TextDecoder().decode(plaintext);
 }
+
+async function key(secret, op) {
+  return crypto.subtle.importKey("raw", enc(secret), { name: "HMAC", hash: "SHA-256" }, false, [op]);
+}
+export async function sign(secret, value) {
+  const bytes = new Uint8Array(await crypto.subtle.sign("HMAC", await key(secret, "sign"), enc(value)));
+  return btoa(String.fromCharCode(...bytes));
+}
+
+export async function verify(data, signature, secret) {
+  if (!secret || !/^[+/a-zA-Z0-9]{43}=$/.test(signature || "")) return false;
+  try {
+    return await crypto.subtle.verify(
+      "HMAC",
+      await key(secret, "verify"),
+      bytes(signature),
+      typeof data === "string" ? enc(data) : data,
+    );
+  } catch {
+    return false;
+  }
+}

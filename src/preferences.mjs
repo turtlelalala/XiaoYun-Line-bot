@@ -1,16 +1,9 @@
-import { seal, unseal } from "./vault.mjs";
+import { validUid } from "./line-api.mjs";
+import { seal, unseal, sign, verify } from "./vault.mjs";
 import { cityName } from "./places.mjs";
 
 // Only a keyed identifier is shared with the signed digest lookup.
 // The webhook never sends a raw LINE user ID to the weather service.
-const enc = (s) => new TextEncoder().encode(s);
-async function key(secret, op) {
-  return crypto.subtle.importKey("raw", enc(secret), { name: "HMAC", hash: "SHA-256" }, false, [op]);
-}
-async function sign(secret, value) {
-  const bytes = new Uint8Array(await crypto.subtle.sign("HMAC", await key(secret, "sign"), enc(value)));
-  return btoa(String.fromCharCode(...bytes));
-}
 export const cityKey = (secret, user) => sign(secret, "preferences/v1/" + user);
 export function loadPref(db, id) {
   const stored = db("SELECT city,paused FROM preferences WHERE id=?", id)[0];
@@ -30,12 +23,7 @@ export async function readRequest(req, secret, now = Date.now()) {
   const msg = await req.text();
   const [time, id] = msg.split("\n");
   if (!/^\d{13}\n[a-zA-Z0-9+/]{43}=$/.test(msg) || Math.abs(now - Number(time)) > 60000) return "";
-  const valid = await crypto.subtle.verify(
-    "HMAC",
-    await key(secret, "verify"),
-    Uint8Array.from(atob(auth), (v) => v.charCodeAt(0)),
-    enc("read/v1/" + msg),
-  );
+  const valid = await verify("read/v1/" + msg, auth, secret);
   return valid ? id : "";
 }
 export async function readRemote(origin, secret, uid, fetcher = fetch, now = Date.now()) {
@@ -68,7 +56,7 @@ export const inviteKey = (secret, name, code) =>
   sign(secret, "invite/v1/" + name.trim().normalize("NFC") + "\n" + code);
 const validTag = (value) => /^[a-zA-Z0-9+/]{43}=$/.test(value);
 const transferKey = (secret) => sign(secret, "delivery/transport/v1");
-const validUid = (id) => /^U[a-f0-9]{32}$/.test(id || "");
+
 export async function scheduleRequest(req, secret, now = Date.now(), storageKey) {
   if (!secret || req.method !== "POST" || Number(req.headers.get("content-length")) > 768) return null;
   const auth = req.headers.get("X-Morning-Signature") || "";
@@ -89,12 +77,7 @@ export async function scheduleRequest(req, secret, now = Date.now(), storageKey)
     (wrappedGuest && !guest)
   )
     return null;
-  const valid = await crypto.subtle.verify(
-    "HMAC",
-    await key(secret, "verify"),
-    Uint8Array.from(atob(auth), (c) => c.charCodeAt(0)),
-    enc("schedule/v1/" + msg),
-  );
+  const valid = await verify("schedule/v1/" + msg, auth, secret);
   if (!valid) return null;
   const roster = { owner, guest, mode, time: Number(ts), invitation, sealed: {} };
   for (const [slot, wrapped] of [

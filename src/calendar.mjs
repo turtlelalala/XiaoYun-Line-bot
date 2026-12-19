@@ -1,4 +1,4 @@
-import { places, cityName } from "./places.mjs";
+import { card, text } from "./messages.mjs";
 // Dates from the published NTU 115 calendar and DGPA work calendars. Review before each new academic year.
 export const NTU = "https://m.ntu.edu.tw/service/calendar/v30/calendar.html";
 export const DGPA = "https://www.dgpa.gov.tw/information?pid=12983&uid=41";
@@ -79,6 +79,7 @@ export function day(iso, extra = {}) {
     holiday: TW[iso] || "",
     campus: matching.map((r) => r[2]),
     start: matching.filter((r) => r[0] === iso).map((r) => r[2]),
+    termEnd: matching.find(([a, b]) => a === iso && a !== b)?.[1],
     weekend: [0, 6].includes(new Date(iso + "T00:00Z").getUTCDay()),
     my: typeof extra[iso] === "string" ? extra[iso].slice(0, 55) : "",
     covered: iso >= "2026-09-07" && iso <= "2027-09-03",
@@ -104,6 +105,18 @@ export function upcomingTerm(iso, question) {
       : "";
   return "台大" + label + "\n" + date(start) + " 至 " + date(end) + note + "\n各科安排依老師公告。";
 }
+// Merge events starting on the same date without repeating a whole vacation.
+export function upcoming(iso, extra = {}, limit = 3, horizon = 120) {
+  const end = shift(iso, horizon);
+  const dates = new Set([...Object.keys(TW), ...CAMPUS.map(([a]) => a), ...Object.keys(extra)]);
+  return [...dates]
+    .filter((d) => /^\d{4}-\d\d-\d\d$/.test(d) && iso < d && d <= end)
+    .sort()
+    .map((date) => day(date, extra))
+    .filter((d) => d.holiday || d.start.length || d.my)
+    .slice(0, limit);
+}
+
 export function calendarText(iso, extra = {}) {
   const d = day(iso, extra);
   const today = [
@@ -112,16 +125,12 @@ export function calendarText(iso, extra = {}) {
     ...d.campus.map((v) => "台大" + v),
     d.my ? "馬來西亞 " + d.my + "（台灣不一定放假）" : "",
   ].filter(Boolean);
-  const next = [];
-  for (let i = 1; i <= 120 && next.length < 3; i++) {
-    const then = day(shift(iso, i), extra);
-    const names = [
-      then.holiday,
-      ...then.start.map((v) => "台大" + v),
-      then.my ? "馬來西亞 " + then.my : "",
-    ].filter(Boolean);
-    if (names.length) next.push(then.date.slice(5).replace("-", "/") + "　" + names.join("、"));
-  }
+  const next = upcoming(iso, extra).map((d) => {
+    const names = [d.holiday, ...d.start.map((v) => "台大" + v), d.my ? "馬來西亞 " + d.my : ""].filter(
+      Boolean,
+    );
+    return d.date.slice(5).replace("-", "/") + "　" + names.join("、");
+  });
   return [
     iso.replaceAll("-", "/") +
       "　" +
@@ -143,71 +152,50 @@ export function birthday(iso, born = "2024-08-17") {
     isBirthday: iso.slice(5) === born.slice(5),
   };
 }
-export function weatherUrl(city = "台北") {
-  const [lat, lon] = places[cityName(city)];
-  const p = new URLSearchParams({
-    latitude: String(lat),
-    longitude: String(lon),
-    timezone: TAIPEI,
-    forecast_days: "2",
-    current: "temperature_2m,apparent_temperature,weather_code",
-    hourly: "precipitation_probability",
-    daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
-  });
-  return "https://api.open-meteo.com/v1/forecast?" + p;
-}
-export function describeWeather(r, iso, city = "台北") {
-  const i = r?.daily?.time?.indexOf(iso);
-  if (i == null || i < 0) throw new Error("missing forecast");
-  const at = (k) => r.daily[k]?.[i];
-  const [min, max, rain, code] = [
-    "temperature_2m_min",
-    "temperature_2m_max",
-    "precipitation_probability_max",
-    "weather_code",
-  ].map(at);
-  if (![min, max, rain, code].every(Number.isFinite)) throw new Error("incomplete forecast");
-  const desc =
-    code >= 95
-      ? "雷雨"
-      : code >= 80
-        ? "陣雨"
-        : code >= 71
-          ? "降雪"
-          : code >= 51
-            ? "有雨"
-            : code >= 45
-              ? "有霧"
-              : code >= 2
-                ? "多雲"
-                : code === 1
-                  ? "晴時多雲"
-                  : "晴";
-  const now =
-    r.current?.time?.startsWith(iso) && Number.isFinite(r.current.temperature_2m)
-      ? "，現在 " + Math.round(r.current.temperature_2m) + "°C"
-      : "";
-  const ranges = [
-    [6, 10, "早上"],
-    [11, 15, "中午"],
-    [16, 20, "傍晚"],
-  ];
-  const periods = ranges.map(([lo, hi, label]) => {
-    const values = [];
-    for (let hour = lo; hour <= hi; hour++) {
-      const idx = r.hourly?.time?.indexOf(iso + "T" + String(hour).padStart(2, "0") + ":00");
-      const x = r.hourly?.precipitation_probability?.[idx];
-      if (Number.isFinite(x)) values.push(x);
+
+export function calendarReply(t, iso, env) {
+  const term = !/[0-9]/.test(t) && upcomingTerm(iso, t);
+  if (term)
+    return [card("台大　 /　 行事曆", "學期日程", term, [["我的天氣", "我的天氣"]], ["看台大行事曆", NTU])];
+  if (
+    /行事曆|國定假日|期末考週|期中考週|哪天開學|何時開學|什麼時候開學/.test(t) ||
+    (/放假|寒假|暑假|假期/.test(t) &&
+      (/哪|何時|什麼時候|幾|時間|日期|今年|明年|嗎|？|[?0-9]|多久|查|還有|明天|今天/.test(t) ||
+        t.length <= 3))
+  ) {
+    const date = t.match(/(?:^|[^\d])(?:(20\d\d)[年\/-])?(\d\d?)[月\/-](\d\d?)(?:日|號)?(?!\d)/);
+    let target = shift(iso, t.includes("後天") ? 2 : t.includes("明天") ? 1 : 0);
+    if (date) {
+      const md = date[2].padStart(2, "0") + "-" + date[3].padStart(2, "0");
+      const year =
+        date[1] ||
+        String(
+          Number(iso.slice(0, 4)) +
+            (t.includes("明年") || (!t.includes("今年") && md < iso.slice(5)) ? 1 : 0),
+        );
+      target = year + "-" + md;
+    } else if (/開學/.test(t)) {
+      const next = CAMPUS.find(([start, , label]) => start >= iso && label.includes("開始上課"));
+      if (!next) return [text("還沒收錄下一學期的開學日，這裡有台大最新的公告。\n" + NTU)];
+      target = next[0];
     }
-    return values.length === hi - lo + 1 ? label + Math.max(...values) + "%" : "";
-  });
-  return {
-    min,
-    max,
-    byTime: periods.every(Boolean) ? "各時段最高降雨機率\n" + periods.join("　") : "",
-    rain,
-    code,
-    summary: cityName(city) + " " + iso.slice(5).replace("-", "/") + "　" + desc + now,
-    forecast: Math.round(min) + "–" + Math.round(max) + "°C　最高降雨機率 " + Math.round(rain) + "%",
-  };
+    if (!Number.isFinite(Date.parse(target)) || shift(target, 0) !== target)
+      return [text("這個日期我找不到。可以用 2027-02-06 這樣寫。")];
+    let extra = {};
+    if (env.MY_HOLIDAYS) {
+      try {
+        extra = JSON.parse(env.MY_HOLIDAYS) || {};
+      } catch {}
+    }
+    return [
+      card(
+        "台大　 /　 台灣行事曆",
+        "最近這幾天",
+        calendarText(target, extra),
+        [["我的天氣", "我的天氣"]],
+        ["看台大行事曆", NTU],
+      ),
+    ];
+  }
+  return null;
 }

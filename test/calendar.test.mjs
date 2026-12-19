@@ -1,14 +1,7 @@
+import { weatherUrl, describeWeather } from "../src/forecast.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  day,
-  calendarText,
-  dateInTaipei,
-  birthday,
-  describeWeather,
-  weatherUrl,
-  shift,
-} from "../src/calendar.mjs";
+import { day, calendarText, dateInTaipei, birthday, shift } from "../src/calendar.mjs";
 test("UTC rollover is Taipei midnight", () => {
   assert.equal(dateInTaipei(new Date("2026-12-24T16:00Z")), "2026-12-25");
   assert.equal(shift("2026-12-31", 1), "2027-01-01");
@@ -31,4 +24,24 @@ test("no fabricated weather on missing values", () => {
   const u = new URL(weatherUrl());
   assert.equal(u.searchParams.get("timezone"), "Asia/Taipei");
   assert.throws(() => describeWeather({ daily: { time: ["2026-12-19"] } }, "2026-12-19"));
+});
+test("Open-Meteo keeps snow showers separate from rain and rejects unknown or impossible readings", () => {
+  const date = "2026-12-19";
+  const check = (code, rain = 55) =>
+    describeWeather(
+      {
+        daily: {
+          time: [date],
+          temperature_2m_min: [1],
+          temperature_2m_max: [5],
+          precipitation_probability_max: [rain],
+          weather_code: [code],
+        },
+      },
+      date,
+    );
+  assert.equal(check(85).condition, "降雪");
+  assert.equal(check(80).condition, "陣雨");
+  assert.throws(() => check(87));
+  assert.throws(() => check(3, 101));
 });

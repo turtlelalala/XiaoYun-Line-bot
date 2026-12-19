@@ -1,12 +1,15 @@
+import { forecastSample } from "./weather-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { cityKey, loadPref, savePref, readRemote, readRequest } from "../src/preferences.mjs";
 import { tables, handle, prune } from "../src/line.mjs";
 import { weatherRequest, nearest } from "../src/places.mjs";
-import { weatherUrl, dateInTaipei } from "../src/calendar.mjs";
-import { digest, run } from "../src/digest.mjs";
-import { respond } from "../src/cat.mjs";
+import { weatherUrl } from "../src/forecast.mjs";
+import { dateInTaipei } from "../src/calendar.mjs";
+import { morningBatch } from "../src/delivery.mjs";
+import { digest } from "../src/digest.mjs";
+import { respond } from "../src/respond.mjs";
 
 const secret = "unit-test-only";
 const now = new Date("2026-12-25T00:17Z");
@@ -17,7 +20,7 @@ const fixture = () => {
   return sql;
 };
 test("a location offers nearest city without transmitting, saving or echoing raw coordinates", async () => {
-  assert.equal(nearest(25.019, 121.54), "台北");
+  assert.equal(nearest(25.019, 121.54), "大安區");
   assert.equal(nearest(-100, 100), "");
   assert.equal(nearest(55, 0), "");
   let saved = "";
@@ -33,7 +36,7 @@ test("a location offers nearest city without transmitting, saving or echoing raw
     message: { type: "location", latitude: 25.019, longitude: 121.54, address: "private" },
   };
   const reply = JSON.stringify(await respond(ev, {}, {}, io));
-  assert.match(reply, /台北/);
+  assert.match(reply, /大安區/);
   assert.doesNotMatch(reply, /25\.019|121\.54|private/);
   assert.equal(saved, "");
   assert.equal(weatherRequest({}, "高雄明天天氣", io).city, "高雄");
@@ -112,10 +115,11 @@ test("weather heads the message, a second person only gets local weather, even o
   };
   const [a] = await digest(d, {}, io),
     [b] = await digest(d, { CITY: "吉隆坡", WEATHER_ONLY: true }, io);
-  assert.match(a.text, /^台北/);
-  assert.match(a.text, /行憲/);
-  assert.match(b.text, /^吉隆坡/);
-  assert.match(b.text, /早上10%.*中午15%.*傍晚20%/);
+  assert.match(a.altText, /^台北/);
+  assert.match(a.altText, /行憲/);
+  assert.match(b.altText, /^吉隆坡/);
+  assert.match(b.altText, /70%.*分時預報不完整/);
+  assert.doesNotMatch(JSON.stringify(b), /早上|中午|傍晚/);
   assert.doesNotMatch(JSON.stringify(b), /台大|行憲|紀念/);
 });
 test("two distinct retry keys, capped even on a 500 message account", async () => {
@@ -128,20 +132,24 @@ test("two distinct retry keys, capped even on a 500 message account", async () =
     ACTION: "scheduled",
   };
   const fetch = async (u, opts) => {
+    if (u.includes("open-meteo")) return forecastSample();
     if (u.endsWith("/info")) return Response.json({ displayName: "小雲" });
     if (u.endsWith("/quota")) return Response.json({ type: "limited", value: 500 });
     if (u.endsWith("/consumption")) return Response.json({ totalUsage: used });
-    if (u.endsWith("/push")) keys.push(opts.headers["X-Line-Retry-Key"]);
+    if (u.endsWith("/push")) {
+      keys.push(opts.headers["X-Line-Retry-Key"]);
+      return Response.json({ sentMessages: [{ id: "stub" }] });
+    }
     return Response.json({});
   };
-  assert.equal(await run(env, { fetch }, now), "accepted");
-  assert.equal(
-    await run({ ...env, WEATHER_ONLY: true, YOUR_LINE_USER_ID: "U" + "c".repeat(32) }, { fetch }, now),
-    "accepted",
-  );
+  const primary = { uid: env.YOUR_LINE_USER_ID, slot: "owner", mode: "daily" };
+  const guest = { uid: "U" + "c".repeat(32), slot: "guest", mode: "daily" };
+  const send = morningBatch(env, { fetch }, now);
+  assert.equal(await send(primary, () => true), "accepted");
+  assert.equal(await send(guest, () => true), "accepted");
   assert.notEqual(keys[0], keys[1]);
   used = 95;
-  assert.equal(await run(env, { fetch }, now), "quota-guard");
+  assert.equal(await morningBatch(env, { fetch }, now)(primary, () => true), "quota-guard");
   assert.equal(keys.length, 2);
 });
 test("weather follow-ups use the selected city and fresh forecast, then drop the topic", async () => {
@@ -172,4 +180,29 @@ test("weather follow-ups use the selected city and fresh forecast, then drop the
   await ask("紙箱", false);
   assert.doesNotMatch(await ask("那明天呢？", false), /台南 12\/26/);
   assert.match(await ask("今天有需要穿外套嗎？", true), /13–18°C/);
+});
+
+test("after an unrelated reply the morning digest no longer overrides the conversation", async () => {
+  const state = {};
+  let queries = 0;
+  const ask = (text) =>
+    respond(
+      { type: "message", message: { type: "text", text } },
+      state,
+      {},
+      {
+        city: "台北",
+        now,
+        morningToday: true,
+        fetch: async () => {
+          queries++;
+          return new Response("", { status: 503 });
+        },
+      },
+    );
+  await ask("紙箱");
+  await ask("那明天呢？");
+  assert.equal(queries, 0);
+  assert.match(JSON.stringify(await ask("後天天氣")), /今天和明天/);
+  assert.equal(queries, 0);
 });

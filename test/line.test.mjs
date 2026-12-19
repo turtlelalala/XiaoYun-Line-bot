@@ -5,7 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { charge, handle, tables, prune } from "../src/line.mjs";
 import worker from "../src/worker.mjs";
-import { respond, sounds } from "../src/cat.mjs";
+import { respond } from "../src/respond.mjs";
+import { sounds } from "../src/media.mjs";
 import { apiInput, generate, queryOnly, publicSearch } from "../src/voice.mjs";
 
 const instant = new Date("2026-12-19T13:23Z");
@@ -232,4 +233,24 @@ test("Taipei calendar accepts dates without year, infers next year and recognise
   const state = {};
   for (const s of ["白球", "球往右彈"]) await say(s, state);
   assert.match((await say("我回來了", state))[0].text, /還欠我一局/);
+});
+
+test("a provider error before delivery does not swallow an actual redelivery", async () => {
+  const db = database();
+  let attempts = 0;
+  const send = () =>
+    handle(
+      event("白球"),
+      env,
+      db,
+      async (url) => {
+        assert.match(url, /message\/reply$/);
+        return ++attempts === 1 ? new Response("", { status: 503 }) : Response.json({});
+      },
+      instant,
+    );
+  await assert.rejects(send);
+  assert.equal(await send(), "replied");
+  assert.equal(await send(), "duplicate");
+  assert.equal(attempts, 2);
 });

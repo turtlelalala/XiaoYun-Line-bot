@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { respond } from "../src/cat.mjs";
+import { respond } from "../src/respond.mjs";
 import { handle, tables } from "../src/line.mjs";
 import { DatabaseSync } from "node:sqlite";
 const now = new Date("2026-12-19T15:17Z");
@@ -23,9 +23,12 @@ test("Taiwan speech, bot vocatives and punctuation route to the actual weather a
       },
     });
   for (const s of ["小雲，台北明天要帶傘嗎？", "小云,台北明天要带伞吗?", "小雲台北明天要帶傘嗎"]) {
-    assert.match(JSON.stringify(await say(s, {}, { fetch })), /台北 12\/20.*99%/);
+    assert.match(JSON.stringify(await say(s, {}, { fetch })), /台北・信義區 12\/20.*99%/);
   }
-  assert.match(JSON.stringify(await say("小雲，台北明天要帶傘嗎？", {}, { fetch }, "text")), /台北 12\/20/);
+  assert.match(
+    JSON.stringify(await say("小雲，台北明天要帶傘嗎？", {}, { fetch }, "text")),
+    /台北・信義區 12\/20/,
+  );
   assert.match(JSON.stringify(await say("小芸 陪我一下。")), /靠近一點/);
   assert.match(JSON.stringify(await say("小雲，白球。")), /球往左滾/);
   assert.match(JSON.stringify(await say("台大什麼時候放寒假？")), /2026\/12\/28.*2027\/02\/19.*彈性週/);
