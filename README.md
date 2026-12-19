@@ -4,7 +4,7 @@
 
 | 想做的事 | 可以傳 |
 | --- | --- |
-| 看哪段時間會下雨 | 幾點會下雨、明天台大天氣、那下午呢 |
+| 看哪段時間會下雨 | 幾點會下雨、明天台大天氣、那晚上七點呢 |
 | 變更預報點 | 更換城市、天氣設為大安區、清除地點 |
 | 查校曆與假日 | 期末考週、台大什麼時候放寒假、12/25 放假嗎 |
 | 跟小雲玩 | 白球、小雲狀態、紙箱、餵小雲、陪我一下、呼嚕 |
@@ -17,7 +17,7 @@
 
 第一張顯示預報地點、容易遇雨的時間、降雨機率變化及氣溫。主收件人向左滑能看日曆，第二人只收到自己的天氣。沒有全體廣播。日期和時間使用台北時區。
 
-- 台北預設信義區，支援 12 區。「台大天氣」取大安區。[中央氣象署鄉鎮預報](https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=6300200)每三小時一段，卡片可點回預報或[雷達回波](https://www.cwa.gov.tw/V8/C/W/OBS_Radar.html)。早報只算當下起尚未結束的時段。
+- 台北預設信義區，支援 12 區。「台大天氣」取大安區。[中央氣象署鄉鎮預報](https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=6300200)每三小時一段，問晚上七點時會顯示涵蓋七點的時段，卡片可點回預報或[雷達回波](https://www.cwa.gov.tw/V8/C/W/OBS_Radar.html)。早報只算當下起尚未結束的時段。
 - 氣象署公開表格過期、缺漏或改版時，以及其他城市，使用 [Open-Meteo](https://open-meteo.com/en/docs) 的逐時預報。每個整點的降水機率對應前一小時。圖表取每三小時的最高值，標題按逐時計算。兩個來源各自計算，不混用。Open-Meteo 免費服務限非商業用途。
 - 以 60% 以上的連續時段為主，未達時才標示 30% 以上的可能時段。這是卡片的篩選規則。機率無法推知整段都在下雨、雨量或確切停雨時間。分時資料不足時只列全日數字，取不到預報時附來源。
 - 日曆收錄[台大 115 學年度](https://m.ntu.edu.tw/service/calendar/v30/calendar.html)的教學重點及[政府辦公日曆](https://www.dgpa.gov.tw/information?pid=12983&uid=41)的 2026、2027 年假日，請在學年與年度交替前更新。各科考試以老師公告為準。選用的馬來西亞假期只供主收件人查詢。
@@ -32,7 +32,7 @@
 | 收件、去重、用量、發送 | [worker](src/worker.mjs)、[line](src/line.mjs)、[line-api](src/line-api.mjs)、[delivery](src/delivery.mjs) |
 | 名單、偏好與密鑰處理 | [schedule](src/schedule.mjs)、[preferences](src/preferences.mjs)、[vault](src/vault.mjs) |
 
-早報使用 [LINE Flex Message](https://developers.line.biz/en/docs/messaging-api/flex-message-elements/)。日曆標題只含「小雲日曆」四字，以[源雲明體](https://github.com/ButTaiwan/genwan-font/releases/tag/v2.100)排印。重新排字時將 GenWanMin2TW-SB.otf 暫存為 tools/GenWan.otf，用瀏覽器擷取 [wordmark.html](tools/wordmark.html) 的 600 × 150 標題並更新 static/brief/calendar.png。其餘文字與資料由 LINE 顯示，無須每日製圖。沒有使用其他貓的照片代替小雲。
+早報使用 [LINE Flex Message](https://developers.line.biz/en/docs/messaging-api/flex-message-elements/)。日曆標題只含「小雲日曆」四字，以[源雲明體](https://github.com/ButTaiwan/genwan-font/releases/tag/v2.100)排印。重新排字時將 GenWanMin2TW-SB.otf 暫存為 tools/GenWan.otf，用瀏覽器擷取 [wordmark.html](tools/wordmark.html) 的 600 × 150 標題並更新 static/brief/calendar.png。其餘文字與資料由 LINE 顯示，無須每日製圖。小雲的毛色由程式直接回答，不隨模型變動。沒有使用其他貓的照片代替小雲。
 
 ## 部署和驗證
 

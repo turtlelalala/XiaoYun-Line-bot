@@ -10,6 +10,12 @@ const degrees = (lo, hi) =>
   [Math.round(lo), Math.round(hi)].filter((x, i, a) => i === 0 || x !== a[0]).join("–") + "°C";
 const label = (city) => (city === "台北" ? "台北・信義區" : city.endsWith("區") ? "台北・" + city : city);
 
+const peakPeriod = (periods) => periods.reduce((a, b) => (b.rain > a.rain ? b : a));
+function periodCondition(periods, peak = peakPeriod(periods)) {
+  const severe = periods.find((p) => /雷雨|雷陣雨|雪/.test(p.condition));
+  return (severe || peak).condition;
+}
+
 // CWA publishes a rolling table. The first time cell can be a partial
 // three-hour interval. Later dates switch from hourly to three-hour columns.
 export function townForecast(html, iso, city, from = 6, until = 24) {
@@ -50,8 +56,8 @@ export function townForecast(html, iso, city, from = 6, until = 24) {
   if (periods.at(-1)?.end !== until || !temperatures.length) throw Error("incomplete CWA day");
   const min = Math.min(...temperatures),
     max = Math.max(...temperatures);
-  const strongest = periods.reduce((a, b) => (b.rain > a.rain ? b : a));
-  const condition = periods.find((v) => /雷雨|雷陣雨|雪/.test(v.condition))?.condition || strongest.condition;
+  const strongest = peakPeriod(periods);
+  const condition = periodCondition(periods, strongest);
   return {
     place: label(city),
     source: "中央氣象署",
@@ -88,7 +94,7 @@ export function weatherUrl(city = "台北") {
     timezone: TAIPEI,
     // Midnight of day three is the end of tomorrow's last hour.
     forecast_days: "3",
-    hourly: "precipitation_probability,temperature_2m",
+    hourly: "precipitation_probability,temperature_2m,weather_code",
     daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
   });
   return "https://api.open-meteo.com/v1/forecast?" + p;
@@ -110,9 +116,16 @@ export function describeWeather(r, iso, city = "台北", from = 6, until = 24) {
   const stamp = (h) => (h === 24 ? shift(iso, 1) + "T00:00" : iso + "T" + hourText(h) + ":00");
   for (let h = from; h < until; h++) {
     // Open-Meteo labels precipitation probability at the END of each hour.
-    const p = hourly.precipitation_probability?.[indexes.get(stamp(h + 1))];
+    const endIndex = indexes.get(stamp(h + 1));
+    const p = hourly.precipitation_probability?.[endIndex];
     const t = hourly.temperature_2m?.[indexes.get(stamp(h))];
-    if (probability(p)) periods.push({ start: h, end: h + 1, rain: Math.round(p) });
+    if (probability(p))
+      periods.push({
+        start: h,
+        end: h + 1,
+        rain: Math.round(p),
+        condition: conditions.get(hourly.weather_code?.[endIndex]),
+      });
     if (temperature(t)) temps.push(t);
   }
   if (temps.length === until - from) {
@@ -127,15 +140,16 @@ export function describeWeather(r, iso, city = "台北", from = 6, until = 24) {
     min,
     max,
     degrees: degrees(min, max),
-    condition,
+    condition: periods.length ? periodCondition(periods) || condition : condition,
     periods,
     rain,
   };
 }
 
-export async function forecast(iso, io, city = "台北", start = 6, until = 24) {
+export async function forecast(iso, io, city = "台北", { start = 6, end: until = 24, clock = false } = {}) {
   const now = io.now || new Date();
-  const from = iso === dateInTaipei(now) ? Math.max(start, (now.getUTCHours() + 8) % 24) : start;
+  const current = iso === dateInTaipei(now) ? (now.getUTCHours() + 8) % 24 : 0;
+  const from = Math.max(start, current);
   if (from >= until) throw Error("period passed");
   const [, , id] = places[city];
   async function get(url, ms) {
@@ -151,7 +165,10 @@ export async function forecast(iso, io, city = "台北", start = 6, until = 24) 
       const r = await get(CWA + "MOD/3hr/" + id + "_3hr_PC.html", 3200);
       const updated = Date.parse(r.headers?.get?.("last-modified"));
       if (Number.isFinite(updated) && now - updated > 6 * 3600000) throw Error("stale CWA");
-      return townForecast(await r.text(), iso, city, from, until);
+      // A question about 19:30 must still show CWA's 18:00–21:00 probability.
+      const lo = clock ? Math.max(current, Math.floor(start / 3) * 3) : from;
+      const hi = clock ? Math.ceil(until / 3) * 3 : until;
+      return townForecast(await r.text(), iso, city, lo, hi);
     } catch {
       /* A missing or changed table is safer replaced as a whole. */
     }

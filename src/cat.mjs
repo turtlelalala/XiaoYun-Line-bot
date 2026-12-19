@@ -159,6 +159,12 @@ export function fallback(t, state, hour) {
 
 export function catReply(t, state, n, iso, hour, birth) {
   if (/^(?:找小雲|開門|小雲|小昀|阿雲)$/.test(t)) return [menu()];
+  if (
+    /^(?:你|小[雲昀]|阿雲)(?:的?毛色|的?花色|長什麼樣|(?:是|是不是|到底是)(?:一隻)?(?:什麼顏色|什麼貓|什麼花色|黑貓|白貓|賓士貓|黑白貓|黑白賓士貓))/.test(
+      t,
+    )
+  )
+    return [text("我是黑白賓士貓。背是黑的，胸口跟腳是白的。嘴角那一小點也是黑的。")];
   if (/^(?:小[雲昀]狀態|看戰績|你幾歲|幾歲了)/.test(t)) {
     const age = birthday(iso, birth).age;
     return [

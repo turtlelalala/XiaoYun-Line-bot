@@ -254,3 +254,17 @@ test("a provider error before delivery does not swallow an actual redelivery", a
   assert.equal(await send(), "duplicate");
   assert.equal(attempts, 2);
 });
+test("coat identity is consistent even without any model or photo", async () => {
+  for (const phrase of [
+    "你是什麼顏色的貓？",
+    "你是白貓嗎？",
+    "小雲的毛色是什麼",
+    "你長什麼樣子？",
+    "你是賓士貓嗎？",
+  ]) {
+    const [m] = await say(phrase);
+    assert.equal(m.type, "text");
+    assert.match(m.text, /黑白賓士貓/);
+  }
+  assert.doesNotMatch((await say("外面有隻白貓從窗邊走過去"))[0].text, /黑白賓士貓/);
+});

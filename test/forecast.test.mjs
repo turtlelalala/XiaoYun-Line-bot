@@ -118,3 +118,49 @@ test("district questions and follow-ups stay scoped to the right forecast", asyn
   assert.ok(calls.at(-1).includes("6300100_3hr_PC"));
   assert.equal((await ask("今天早上會下雨嗎")).type, "text");
 });
+test("a specific departure time uses its official three-hour slot, including spoken follow-ups", async () => {
+  const state = {};
+  const ask = async (text) =>
+    (
+      await respond(
+        { type: "message", message: { type: "text", text } },
+        state,
+        {},
+        { now, fetch: async () => new Response(table()) },
+      )
+    )[0];
+  assert.match((await ask("明天台大天氣")).altText, /大安區/);
+  for (const clock of [
+    "那晚上七點呢？",
+    "19:30 呢？",
+    "明晚七點半會下雨嗎？",
+    "那晚上７點呢？",
+    "那，晚上七點半呢？",
+  ]) {
+    const answer = await ask(clock);
+    assert.match(answer.altText, /大安區 12\/20.*18:00–21:00.*40%/);
+    assert.doesNotMatch(answer.altText, /06:00|15:00|90%/);
+  }
+  assert.match((await ask("下午四點會下雨嗎？")).altText, /15:00–18:00.*70%/);
+  assert.match((await ask("明天早上八點要帶傘嗎")).altText, /06:00–09:00.*90%/);
+  assert.match((await ask("今晚十二點會下雨嗎")).altText, /12\/20.*00:00–03:00/);
+  assert.match((await ask("明天凌晨十二點會下雨嗎")).altText, /00:00–03:00.*100%/);
+  assert.match((await ask("明天下午三點到六點會下雨嗎")).altText, /15:00–18:00.*70%/);
+  assert.doesNotMatch(JSON.stringify(await ask("七點要吃什麼？")), /氣象署/);
+});
+test("fallback uses the requested hour's weather and never imports storms from another time", async () => {
+  const data = await forecastSample(date, true).json();
+  data.hourly.weather_code = Array(25).fill(95);
+  data.hourly.weather_code[20] = 0;
+  data.hourly.precipitation_probability[20] = 1;
+  data.hourly.temperature_2m = Array(25).fill(16);
+  const [result] = await respond(
+    { type: "message", message: { type: "text", text: "明天台南十九點半會不會下雨？" } },
+    {},
+    {},
+    { now, fetch: async () => Response.json(data) },
+  );
+  assert.match(result.altText, /19:00–20:00.*最高 1%/);
+  assert.match(JSON.stringify(result), /晴/);
+  assert.doesNotMatch(JSON.stringify(result), /陣雨|雷雨/);
+});
