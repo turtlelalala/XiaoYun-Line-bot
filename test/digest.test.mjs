@@ -79,6 +79,6 @@ test("API validation and webhook probe contain no recipients", async () => {
     },
   };
   assert.equal(await validate(settings, io, true), "validated");
-  assert.equal(calls.filter((u) => u.includes("/validate/reply")).length, 2);
+  assert.equal(calls.filter((u) => u.includes("/validate/reply")).length, 3);
   assert.ok(calls.every((u) => !u.endsWith("/message/push") && !u.endsWith("/message/reply")));
 });

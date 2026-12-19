@@ -1,5 +1,6 @@
 import { enrol, claimInvite, invitationCode, slotFor } from "./schedule.mjs";
 import { cityKey, loadPref, savePref } from "./preferences.mjs";
+import { utterance, vocabulary } from "./speech.mjs";
 import { respond, text } from "./cat.mjs";
 import { dateInTaipei } from "./calendar.mjs";
 import { generate, personality } from "./voice.mjs";
@@ -90,6 +91,8 @@ function media(env, io, state) {
       audio: src.split(",")[1],
       language: "zh",
       vad_filter: true,
+      initial_prompt: vocabulary,
+      condition_on_previous_text: false,
     });
     return r?.text?.trim()?.slice(0, 650) || "";
   };
@@ -180,8 +183,8 @@ export async function handle(e, env, db, fetcher = fetch, now = new Date()) {
   }
   if ((guarded || code) && !slot) return "ignored";
   if (configured) {
-    const pause = /^(暫停早報|取消早報|停止推播)$/.test(e.message?.text?.trim() || "");
-    const resume = /^(恢復早報|繼續早報)$/.test(e.message?.text?.trim() || "");
+    const pause = /^(暫停早報|取消早報|停止推播)$/.test(utterance(e.message?.text));
+    const resume = /^(恢復早報|繼續早報)$/.test(utterance(e.message?.text));
     if (e.type !== "unsend")
       await enrol(
         db,

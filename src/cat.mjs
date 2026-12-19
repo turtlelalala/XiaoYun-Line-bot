@@ -1,6 +1,7 @@
 import {
   birthday,
   calendarText,
+  upcomingTerm,
   dateInTaipei,
   day,
   describeWeather,
@@ -8,6 +9,7 @@ import {
   shift,
   NTU,
 } from "./calendar.mjs";
+import { utterance, confirmSpoken } from "./speech.mjs";
 import { weatherRequest } from "./places.mjs";
 import { generate, queryOnly, wantsSearch } from "./voice.mjs";
 
@@ -345,16 +347,25 @@ export async function respond(event, state, env, io) {
     iso = dateInTaipei(now),
     hour = (now.getUTCHours() + 8) % 24;
   const msg = event.message || {};
-  const t = String(msg.text || "")
-    .trim()
-    .slice(0, 2000);
+  if (event.type === "follow") return [menu()];
+  if (event.type !== "message") return [];
+  const voice = msg.type === "audio";
+  const t = utterance(voice ? await io.listen?.(msg.id) : msg.text, voice);
+  if (voice) {
+    if (!t) return [text("這段沒聽清楚。可以打字給我嗎？")];
+    const action = confirmSpoken(t, io.city);
+    if (action) {
+      const [command, label] = action;
+      return [
+        quick(text("我聽到「" + command + "」。按下面才會執行，聽錯的話可以直接重說。"), [[label, command]]),
+      ];
+    }
+  }
   let extra = {};
   try {
     const data = JSON.parse(env.MY_HOLIDAYS || "{}");
     if (data && typeof data === "object") extra = data;
   } catch {}
-  if (event.type === "follow") return [menu()];
-  if (event.type !== "message") return [];
   if (/^(?:忘掉剛才|清除記憶|\/forget)$/.test(t)) {
     for (const key of Object.keys(state)) delete state[key];
     return [text("剛剛聊天和玩的紀錄都清掉了。")];
@@ -418,6 +429,9 @@ export async function respond(event, state, env, io) {
     state.forecast = { date, city: forecastRequest.city, until: n + 15 * 60 * 1000 };
     return [await weatherCard(date, io, forecastRequest.city, /外套|冷|熱|穿什麼/.test(follow))];
   }
+  const term = !/[0-9]/.test(t) && upcomingTerm(iso, t);
+  if (term)
+    return [card("台大　 /　 行事曆", "學期日程", term, [["我的天氣", "我的天氣"]], ["看台大行事曆", NTU])];
   if (
     /行事曆|國定假日|期末考週|期中考週|哪天開學|何時開學|什麼時候開學/.test(t) ||
     (/放假|寒假|暑假|假期/.test(t) &&
@@ -483,11 +497,6 @@ export async function respond(event, state, env, io) {
         state.count,
       ),
     ];
-  }
-  if (msg.type === "audio") {
-    const words = await io.listen?.(msg.id);
-    if (!words) return [text("這段沒聽清楚。可以打字給我嗎？")];
-    return respond({ ...event, message: { type: "text", text: words } }, state, env, io);
   }
   if (msg.type === "image") {
     const desc = await io.see?.(msg.id);

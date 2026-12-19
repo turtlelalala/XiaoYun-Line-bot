@@ -35,6 +35,17 @@ export async function validate(env, io = { fetch }, probe = false) {
     }
     await request("message/validate/reply", { messages });
   }
+  const spoken = [];
+  for (const phrase of ["天氣設為台中。", "暫停早報", "清除記憶", "查一下桌球新聞", "台大什麼時候放寒假？"]) {
+    const [message] = await respond(
+      { type: "message", message: { type: "audio", id: "sample" } },
+      {},
+      {},
+      { ...io, listen: async () => phrase },
+    );
+    spoken.push(message);
+  }
+  await request("message/validate/reply", { messages: spoken });
   if (probe) {
     const hook = await request("channel/webhook/endpoint");
     if (!hook.active || !hook.endpoint?.startsWith("https://")) throw Error("inactive callback");

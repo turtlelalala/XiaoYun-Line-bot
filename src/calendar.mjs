@@ -84,6 +84,26 @@ export function day(iso, extra = {}) {
     covered: iso >= "2026-09-07" && iso <= "2027-09-03",
   };
 }
+export function upcomingTerm(iso, question) {
+  const label = question.match(/寒假|暑假|彈性週|期中考週|期末考週/)?.[0];
+  if (
+    !label ||
+    !/什麼時候|哪時|幾號|何時|哪天|多久|幾天|幾月|到哪|到什麼|日期|時間|^(?:台大|臺大)?(寒假|暑假|彈性週|期中考週|期末考週)[？?]?$/.test(
+      question,
+    )
+  )
+    return "";
+  const term = CAMPUS.find(([, end, name]) => end >= iso && name.startsWith(label));
+  if (!term) return "下一次" + label + "還沒有收錄。請看台大行事曆。";
+  const [start, end] = term;
+  const overlap = CAMPUS.find(([a, b, name]) => name.startsWith("彈性週") && a <= end && b >= start);
+  const date = (s) => s.replaceAll("-", "/");
+  const note =
+    overlap && label !== "彈性週"
+      ? "\n" + date(overlap[0]) + " 至 " + date(overlap[1]) + " 也是彈性週，可能有補課或考試。"
+      : "";
+  return "台大" + label + "\n" + date(start) + " 至 " + date(end) + note + "\n各科安排依老師公告。";
+}
 export function calendarText(iso, extra = {}) {
   const d = day(iso, extra);
   const today = [
