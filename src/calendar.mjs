@@ -182,6 +182,8 @@ export function describeWeather(r, iso, city = "台北") {
     return values.length === hi - lo + 1 ? label + Math.max(...values) + "%" : "";
   });
   return {
+    min,
+    max,
     byTime: periods.every(Boolean) ? "各時段最高降雨機率\n" + periods.join("　") : "",
     rain,
     code,

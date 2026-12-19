@@ -25,8 +25,15 @@ export class Inbox {
     }
     if (path === "/preference") {
       const id = await req.text();
-      const sent = this.db("SELECT sent FROM delivery WHERE tag=?", id)[0]?.sent === dateInTaipei();
-      return Response.json({ ...loadPref(this.db, id), sent }, { headers: { "Cache-Control": "no-store" } });
+      const row = this.db(
+        "SELECT slot,mode,sent,sealed IS NOT NULL AS ready FROM delivery WHERE tag=?",
+        id,
+      )[0];
+      const sent = row?.sent === dateInTaipei();
+      return Response.json(
+        { ...loadPref(this.db, id), sent, slot: row?.slot, mode: row?.mode, ready: row?.ready === 1 },
+        { headers: { "Cache-Control": "no-store" } },
+      );
     }
     const e = await req.json();
     const cfg = { ...this.env, AUDIO_BASE_URL: this.env.AUDIO_BASE_URL || this.env.PUBLIC_ORIGIN };
@@ -70,7 +77,7 @@ export default {
       return env.ASSETS.fetch(new Request(url, request));
     }
     if (url.pathname === "/schedule") {
-      const roster = await scheduleRequest(request, env.MORNING_KEY);
+      const roster = await scheduleRequest(request, env.MORNING_KEY, Date.now(), env.DELIVERY_SEAL);
       if (!roster) return new Response(null, { status: 404 });
       const inbox = env.INBOX.get(env.INBOX.idFromName("line"));
       return inbox.fetch("https://internal/register", { method: "POST", body: JSON.stringify(roster) });

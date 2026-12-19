@@ -17,7 +17,7 @@
 
 ## 執行與隱私
 
-兩種後端擇一。使用 LINE Messaging API 的 /callback，先驗證簽章。只回覆一對一事件，不在群組運作，不用推播補發失敗的回覆。只有 GET /healthz、首頁和貓叫音檔公開提供讀取。/morning 僅接受限時簽章，與獨立推播庫在雙方的 Secrets 設定同一組隨機 MORNING_KEY。只回傳指定匿名識別碼的城市與暫停狀態。請勿把設定值、私聊內容或金鑰寫進版本庫、日誌或 Actions 輸入欄。
+兩種後端擇一。使用 LINE Messaging API 的 /callback，先驗證簽章。只回覆一對一事件，不在群組運作，不用推播補發失敗的回覆。只有 GET /healthz、首頁和貓叫音檔公開提供讀取。/morning 僅接受限時簽章，與獨立推播庫在雙方的 Secrets 設定同一組隨機 MORNING_KEY。只回傳對應代號的預報偏好與排程狀態。請勿把設定值、私聊內容或金鑰寫進版本庫、日誌或 Actions 輸入欄。
 
 - Render Python 3.12 可使用 pip install -r requirements.txt 和 gunicorn app:app。程式會叫用套件內的 Node 24，無須常駐喚醒。免費主機閒置會休眠，冷啟動可能錯過回覆時限。暫存 SQLite 屬單程序，重啟即失去狀態。
 - Cloudflare Workers 可用 Wrangler 部署 wrangler.toml，使用 SQLite Durable Object 和靜態音檔。先檢查帳戶為 Workers Free。用私密設定提供 AUDIO_BASE_URL 為自己的 HTTPS 根網址。正式切換前先用 LINE 測試端點驗證回傳 200。
@@ -33,6 +33,9 @@ Node 24 執行 npm test。Python 3.12 安裝 requirements.txt 後執行 python -
 
 ## 早報排程
 
-Cloudflare Cron 於台北 08:17 處理已配對的對話。Pusher 的簽章設定只含主要及選填第二位的代號，啟用時需要額外設定私密的 DELIVERY_SEAL，使用 32 隨機位元組的 Base64。確認推播名單後，收件人下次主動私訊、且 LINE 簽章正確時，才會在私密儲存區加密保存傳送所需的 ID。不會因為有人加入好友就替對方訂閱。更換名單會移除舊配對，封鎖或暫停早報也會移除加密 ID。啟用後請同步維護兩端的選填 KNOWN_DATE。
+Cloudflare Cron 每天台北時間 08:17 送出，08:37 重試當天未成功的排程。已送達 LINE API 的請求會跳過。訂閱者可以追問「那明天呢？」或「要帶傘嗎？」。直接查詢一次其他城市後，短時間內接續問天氣會沿用剛查的城市，原來的早報地點不變。
 
-備援排程使用相同的日期和 LINE retry key。當天已送出的收件人會跳過。/schedule 限經簽署的名單同步，/morning 只會回傳該代號的城市、暫停和當天送達請求狀態。兩個端點皆不可用於手動推播。變更名單或關閉時，在 Pusher 手動執行 validate 以同步設定。
+- 在 Worker 設定 CHAT_ROSTER 為 on 時，僅回覆主收件人和完成配對的第二人。主收件人需先在 Pusher 執行驗證。啟用前請設定 DELIVERY_SEAL，值為 32 隨機位元組的 Base64。兩端都要設定 MORNING_KEY，選填 KNOWN_DATE。
+- Pusher 在使用者明確設定的名單通過官方 API 核對後，可用簽章與加密傳送收件代號。Worker 以獨立密鑰加密保存。手動驗證可更新名單，不能觸發推播。
+- 沒有第二位的可用 ID 時，可以用 30 天內有效的邀請。只有 LINE 簽章正確的私訊、對應的 LINE 檔案與收到的邀請碼都吻合，才會綁定唯一的次要收件人。配對後識別固定帳號，改名不影響收件。單純新增好友不會訂閱。暫停或封鎖會撤下加密收件代號。兩個聊天室各自保存城市及短期記憶，第二位只收天氣早報。
+- 備援排程共用日期和角色對應的 LINE retry key。/schedule 限經簽署的名單同步，/morning 限簽署的狀態查詢，都無法手動觸發推送。變更名單或關閉時，在 Pusher 手動執行 validate 以同步設定。

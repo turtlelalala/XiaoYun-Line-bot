@@ -119,7 +119,7 @@ export async function run(env, io = { fetch }, now = new Date()) {
     if (!/小[雲昀]|xiao.?yun/i.test(info.displayName || "")) throw Error("unexpected account");
     const owner = await api("profile/" + env.YOUR_LINE_USER_ID, env, io);
     if (owner.userId !== env.YOUR_LINE_USER_ID) throw Error("recipient does not match");
-    const messages = await digest(date, {}, io);
+    const messages = await digest(date, { WEATHER_ONLY: env.WEATHER_ONLY }, io);
     await api("message/validate/push", env, io, { messages });
     return (await withinQuota(env, io)) ? "validated" : "validated-reply-only";
   }
@@ -133,6 +133,7 @@ export async function run(env, io = { fetch }, now = new Date()) {
   if (!/小[雲昀]|xiao.?yun/i.test(info.displayName || "")) throw Error("unexpected account");
   if (!(await withinQuota(env, io))) return "quota-guard";
   const messages = await digest(date, env, io);
+  if (io.canSend && !(await io.canSend())) return "cancelled";
   const result = await api(
     "message/push",
     env,

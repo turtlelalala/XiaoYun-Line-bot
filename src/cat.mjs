@@ -107,11 +107,16 @@ export async function forecast(iso, io, city = "台北") {
   if (!response.ok) throw Error("weather");
   return describeWeather(await response.json(), iso, city);
 }
-export async function weatherCard(iso, io, city = "台北") {
+export async function weatherCard(iso, io, city = "台北", clothes = false) {
   try {
     const w = await forecast(iso, io, city);
-    const aside =
-      w.rain >= 60
+    const aside = clothes
+      ? w.min <= 15
+        ? "早晚會涼。厚一點的外套拿著。"
+        : w.min <= 21
+          ? "薄外套放包包，熱了可以脫。"
+          : "先穿透氣一點的。外套可以留給冷氣房。"
+      : w.rain >= 60
         ? "你拿傘。我顧你剛剛坐暖的那個位子。"
         : w.rain >= 30
           ? "折傘放外袋。裡面我要坐。"
@@ -386,10 +391,33 @@ export async function respond(event, state, env, io) {
       text(paused ? "早報暫停了。要再收就說「恢復早報」。" : "已解除暫停。早報只會送給原先確認的收件人。"),
     ];
   }
-  const forecastRequest = weatherRequest(msg, t, io);
+  // A short weather follow-up belongs to this conversation and expires on topic change.
+  const prior = state.forecast;
+  delete state.forecast;
+  const follow = t.replace(/[？?！!，。\s]/g, "");
+  const shortQuestion =
+    follow.length <= 24 &&
+    (/^(?:那|所以|那麼)?(?:今天|明天|明早|早上|中午|下午|傍晚|晚上|下班|今早|今晚)(?:呢|咧|勒|如何|會冷嗎|會熱嗎|會濕嗎|會不會冷|會不會熱|會不會下雨)$/.test(
+      follow,
+    ) ||
+      /^(?:那|所以)?(?:今天|明天|今晚)?(?:有|要|要不要|需不需要|需要|會不會|會|還要|幾點|什麼時候|要帶|帶|穿|多)*(?:穿外套|外套|冷|熱|下雨|雨停|停雨|下到幾點|帶傘|傘|穿什麼)(?:嗎|呢|咧|啊)?$/.test(
+        follow,
+      ));
+  const recent = prior?.until > n;
+  let forecastRequest = weatherRequest(msg, t, io);
+  if (shortQuestion && (recent || io.morningToday) && !forecastRequest?.direct) {
+    forecastRequest = {
+      city: recent ? prior.city : io.city,
+      tomorrow:
+        /明天|明早/.test(follow) || (!/今天|今晚/.test(follow) && recent && prior.date === shift(iso, 1)),
+    };
+  }
   if (forecastRequest?.direct) return [forecastRequest.direct];
-  if (forecastRequest)
-    return [await weatherCard(forecastRequest.tomorrow ? shift(iso, 1) : iso, io, forecastRequest.city)];
+  if (forecastRequest) {
+    const date = forecastRequest.tomorrow ? shift(iso, 1) : iso;
+    state.forecast = { date, city: forecastRequest.city, until: n + 15 * 60 * 1000 };
+    return [await weatherCard(date, io, forecastRequest.city, /外套|冷|熱|穿什麼/.test(follow))];
+  }
   if (
     /行事曆|國定假日|期末考週|期中考週|哪天開學|何時開學|什麼時候開學/.test(t) ||
     (/放假|寒假|暑假|假期/.test(t) &&

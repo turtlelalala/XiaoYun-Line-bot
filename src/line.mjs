@@ -1,4 +1,4 @@
-import { enrol } from "./schedule.mjs";
+import { enrol, claimInvite, invitationCode, slotFor } from "./schedule.mjs";
 import { cityKey, loadPref, savePref } from "./preferences.mjs";
 import { respond, text } from "./cat.mjs";
 import { dateInTaipei } from "./calendar.mjs";
@@ -165,7 +165,21 @@ export async function handle(e, env, db, fetcher = fetch, now = new Date()) {
   if (!db("INSERT OR IGNORE INTO receipts VALUES(?,?) RETURNING id", eventId, time + 86400000).length)
     return "duplicate";
   const prefId = await cityKey(env.MORNING_KEY || env.LINE_CHANNEL_SECRET, e.source.userId);
-  if (env.DELIVERY_SEAL && env.MORNING_KEY) {
+  const guarded = env.CHAT_ROSTER === "on";
+  const configured = env.DELIVERY_SEAL && env.MORNING_KEY;
+  if (guarded && !configured) return "ignored";
+  const code = invitationCode(e);
+  let slot = configured ? slotFor(db, prefId) : null;
+  let joined = false;
+  if (configured && !slot && code && charge(db, "pair:" + id, 1, 6, time + 3600000)) {
+    joined = await claimInvite(db, env, e.source.userId, prefId, code, fetcher, time);
+    if (joined) {
+      slot = slotFor(db, prefId);
+      savePref(db, prefId, loadPref(db, prefId).city, false);
+    }
+  }
+  if ((guarded || code) && !slot) return "ignored";
+  if (configured) {
     const pause = /^(暫停早報|取消早報|停止推播)$/.test(e.message?.text?.trim() || "");
     const resume = /^(恢復早報|繼續早報)$/.test(e.message?.text?.trim() || "");
     if (e.type !== "unsend")
@@ -190,6 +204,8 @@ export async function handle(e, env, db, fetcher = fetch, now = new Date()) {
   const pref = loadPref(db, prefId);
   const io = {
     city: pref.city,
+    hasDigest: slot?.mode === "daily" && !pref.paused,
+    morningToday: slot?.sent === today,
     setCity: (city) => savePref(db, prefId, city, pref.paused),
     pause: (value) => savePref(db, prefId, pref.city, value),
     fetch: fetcher,
@@ -221,11 +237,28 @@ export async function handle(e, env, db, fetcher = fetch, now = new Date()) {
     cooldown: async () => db("INSERT OR REPLACE INTO meter VALUES('cooldown',1,?)", time + 6 * 3600000),
   };
   const cfg = { ...env };
+  if (slot?.slot === "guest") {
+    delete cfg.KNOWN_DATE;
+    delete cfg.MY_HOLIDAYS;
+    delete cfg.OPENAI_API_KEY;
+  }
   if (!charge(db, "daily:" + today + ":" + id, 1, 180, time + 2 * 86400000)) cfg.FREE_AI = "off";
   media(cfg, io, state);
   let messages;
   try {
-    messages = await respond(e, state, cfg, io);
+    if (code) {
+      messages = [
+        text(
+          joined
+            ? "好，每天早上我幫你看" +
+                pref.city +
+                "的天氣。\n（把鬧鐘往自己這邊撥。）\n\n傳「更換城市」可以換地方，「暫停早報」就會停。"
+            : pref.paused
+              ? "早報已暫停。要重新收到就傳「恢復早報」。"
+              : "已經配對好了。傳「更換城市」可以換地方，「暫停早報」就會停。",
+        ),
+      ];
+    } else messages = await respond(e, state, cfg, io);
   } catch {
     messages = [text("剛剛斷了一下。再叫我一次？")];
   }

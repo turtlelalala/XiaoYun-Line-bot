@@ -144,3 +144,32 @@ test("two distinct retry keys, capped even on a 500 message account", async () =
   assert.equal(await run(env, { fetch }, now), "quota-guard");
   assert.equal(keys.length, 2);
 });
+test("weather follow-ups use the selected city and fresh forecast, then drop the topic", async () => {
+  const state = {};
+  const weather = async (url) => {
+    assert.equal(url, weatherUrl("台南"));
+    return Response.json({
+      daily: {
+        time: ["2026-12-25", "2026-12-26"],
+        temperature_2m_min: [13, 14],
+        temperature_2m_max: [18, 19],
+        precipitation_probability_max: [90, 60],
+        weather_code: [61, 80],
+      },
+    });
+  };
+  const ask = async (t, flag) =>
+    JSON.stringify(
+      await respond(
+        { type: "message", message: { type: "text", text: t } },
+        state,
+        {},
+        { now, city: "台南", morningToday: flag, fetch: weather },
+      ),
+    );
+  assert.match(await ask("那明天呢？", true), /台南 12\/26/);
+  assert.match(await ask("要帶傘嗎", false), /台南 12\/26/);
+  await ask("紙箱", false);
+  assert.doesNotMatch(await ask("那明天呢？", false), /台南 12\/26/);
+  assert.match(await ask("今天有需要穿外套嗎？", true), /13–18°C/);
+});

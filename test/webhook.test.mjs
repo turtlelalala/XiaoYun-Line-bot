@@ -1,0 +1,108 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { createHmac } from "node:crypto";
+import worker, { Inbox } from "../src/worker.mjs";
+import { configureSchedule, readRemote } from "../src/preferences.mjs";
+
+test("signed webhook from invitation to threaded replies, non-delivery readback and revocation", async (t) => {
+  const conn = new DatabaseSync(":memory:");
+  t.after(() => conn.close());
+  const owner = "U" + "a".repeat(32),
+    guest = "U" + "b".repeat(32),
+    other = "U" + "c".repeat(32);
+  const cfg = {
+    MORNING_KEY: "sample shared",
+    LINE_CHANNEL_SECRET: "fixture",
+    LINE_CHANNEL_ACCESS_TOKEN: "fake",
+    DELIVERY_SEAL: btoa("a".repeat(32)),
+    CHAT_ROSTER: "on",
+  };
+  const pusher = {
+    MORNING_ORIGIN: "https://example.com",
+    MORNING_KEY: cfg.MORNING_KEY,
+    PAIR_AT_SETUP: "on",
+    YOUR_LINE_USER_ID: owner,
+    PUSH_MODE: "daily",
+    ROSTER_CHECK: "primary\nvisitor",
+    GUEST_INVITE: "122334",
+  };
+  const store = {
+    sql: { exec: (q, ...args) => ({ toArray: () => conn.prepare(q).all(...args) }) },
+    transactionSync: (fn) => fn(),
+    getAlarm: async () => 1,
+  };
+  const box = new Inbox({ storage: store }, cfg);
+  const bindings = {
+    ...cfg,
+    INBOX: { idFromName: (s) => s, get: () => ({ fetch: (url, opts) => box.fetch(new Request(url, opts)) }) },
+  };
+  let pending = [];
+  const local = async (url, opts) => {
+    const result = await worker.fetch(new Request(url, opts), bindings, {
+      waitUntil: (p) => pending.push(p),
+    });
+    await Promise.all(pending);
+    pending = [];
+    return result;
+  };
+  const actual = [];
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (url.endsWith("/profile/" + guest)) return Response.json({ userId: guest, displayName: "visitor" });
+    assert.equal(url, "https://api.line.me/v2/bot/message/reply");
+    actual.push(JSON.parse(opts.body));
+    return Response.json({});
+  });
+  const send = async (userId, text, token, auth = cfg.LINE_CHANNEL_SECRET) => {
+    const body = JSON.stringify({
+      events: [
+        {
+          type: "message",
+          webhookEventId: token,
+          source: { type: "user", userId },
+          message: { type: "text", text },
+          replyToken: token,
+        },
+      ],
+    });
+    const signature = createHmac("sha256", auth).update(body).digest("base64");
+    return (
+      await local("https://example.com/callback", {
+        method: "POST",
+        body,
+        headers: { "X-Line-Signature": signature },
+      })
+    ).status;
+  };
+  const pref = (uid) => readRemote(pusher.MORNING_ORIGIN, cfg.MORNING_KEY, uid, local);
+  const now = Date.now();
+  await configureSchedule(pusher, local, now);
+  assert.equal((await pref(owner)).ready, true);
+  assert.equal((await pref(owner)).slot, "owner");
+  assert.equal((await pref(guest)).slot, undefined);
+  assert.equal(await send(guest, "早報 122334", "forged", "wrong"), 401);
+  assert.equal(await send(other, "白球", "skip"), 200);
+  assert.equal(actual.length, 0);
+  await send(guest, "早報 122334", "pair");
+  await send(guest, "早報 122334", "pair");
+  await send(guest, "天氣設為新竹", "city");
+  await send(guest, "白球", "play");
+  await send(owner, "球往左滾", "owner");
+  assert.equal((await pref(owner)).city, "台北");
+  assert.equal((await pref(guest)).city, "新竹");
+  assert.equal((await pref(guest)).slot, "guest");
+  assert.equal((await pref(guest)).ready, true);
+  assert.deepEqual(
+    actual.map((a) => a.replyToken),
+    ["pair", "city", "play", "owner"],
+  );
+  assert.match(actual.at(-1).messages[0].text, /你手上/);
+  assert.equal(
+    actual.some((a) => a.to),
+    false,
+  );
+  await configureSchedule({ ...pusher, GUEST_INVITE: "", ROSTER_CHECK: "primary" }, local, now + 1000);
+  await send(guest, "白球", "disabled");
+  assert.equal(actual.length, 4);
+  assert.equal((await pref(guest)).slot, undefined);
+});
