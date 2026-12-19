@@ -1,4 +1,6 @@
-import { readRequest, loadPref } from "./preferences.mjs";
+import { scheduleTable, register, deliverMorning } from "./schedule.mjs";
+import { dateInTaipei } from "./calendar.mjs";
+import { readRequest, loadPref, scheduleRequest } from "./preferences.mjs";
 import { verify, eligible, handle, tables, prune } from "./line.mjs";
 
 export class Inbox {
@@ -7,12 +9,24 @@ export class Inbox {
     this.env = env;
     this.db = (q, ...args) => ctx.storage.sql.exec(q, ...args).toArray();
     tables(this.db);
+    scheduleTable(this.db);
     this.queue = Promise.resolve();
   }
   async fetch(req) {
-    if (new URL(req.url).pathname === "/preference") {
+    const path = new URL(req.url).pathname;
+    if (path === "/register") {
+      const roster = await req.json();
+      this.ctx.storage.transactionSync(() => register(this.db, roster));
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/tick") {
+      await deliverMorning(this.db, this.env);
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/preference") {
       const id = await req.text();
-      return Response.json(loadPref(this.db, id), { headers: { "Cache-Control": "no-store" } });
+      const sent = this.db("SELECT sent FROM delivery WHERE tag=?", id)[0]?.sent === dateInTaipei();
+      return Response.json({ ...loadPref(this.db, id), sent }, { headers: { "Cache-Control": "no-store" } });
     }
     const e = await req.json();
     const cfg = { ...this.env, AUDIO_BASE_URL: this.env.AUDIO_BASE_URL || this.env.PUBLIC_ORIGIN };
@@ -36,6 +50,14 @@ export class Inbox {
   }
 }
 export default {
+  async scheduled(event, env, ctx) {
+    const inbox = env.INBOX.get(env.INBOX.idFromName("line"));
+    ctx.waitUntil(
+      inbox.fetch("https://internal/tick", { method: "POST" }).then((res) => {
+        if (!res.ok) throw Error("schedule unavailable");
+      }),
+    );
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "GET" && ["/", "/healthz"].includes(url.pathname))
@@ -46,6 +68,12 @@ export default {
     ) {
       url.pathname = url.pathname.slice(7);
       return env.ASSETS.fetch(new Request(url, request));
+    }
+    if (url.pathname === "/schedule") {
+      const roster = await scheduleRequest(request, env.MORNING_KEY);
+      if (!roster) return new Response(null, { status: 404 });
+      const inbox = env.INBOX.get(env.INBOX.idFromName("line"));
+      return inbox.fetch("https://internal/register", { method: "POST", body: JSON.stringify(roster) });
     }
     if (url.pathname === "/morning") {
       const id = await readRequest(request, env.MORNING_KEY);

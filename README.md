@@ -30,3 +30,9 @@
 ## 測試
 
 Node 24 執行 npm test。Python 3.12 安裝 requirements.txt 後執行 python -m unittest discover -s test。所有自動測試均使用模擬事件，不使用正式憑證，也不會發送訊息。
+
+## 早報排程
+
+Cloudflare Cron 於台北 08:17 處理已配對的對話。Pusher 的簽章設定只含主要及選填第二位的代號，啟用時需要額外設定私密的 DELIVERY_SEAL，使用 32 隨機位元組的 Base64。確認推播名單後，收件人下次主動私訊、且 LINE 簽章正確時，才會在私密儲存區加密保存傳送所需的 ID。不會因為有人加入好友就替對方訂閱。更換名單會移除舊配對，封鎖或暫停早報也會移除加密 ID。啟用後請同步維護兩端的選填 KNOWN_DATE。
+
+備援排程使用相同的日期和 LINE retry key。當天已送出的收件人會跳過。/schedule 限經簽署的名單同步，/morning 只會回傳該代號的城市、暫停和當天送達請求狀態。兩個端點皆不可用於手動推播。變更名單或關閉時，在 Pusher 手動執行 validate 以同步設定。

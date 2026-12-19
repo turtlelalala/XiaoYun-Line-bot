@@ -1,3 +1,4 @@
+import { enrol } from "./schedule.mjs";
 import { cityKey, loadPref, savePref } from "./preferences.mjs";
 import { respond, text } from "./cat.mjs";
 import { dateInTaipei } from "./calendar.mjs";
@@ -164,6 +165,18 @@ export async function handle(e, env, db, fetcher = fetch, now = new Date()) {
   if (!db("INSERT OR IGNORE INTO receipts VALUES(?,?) RETURNING id", eventId, time + 86400000).length)
     return "duplicate";
   const prefId = await cityKey(env.MORNING_KEY || env.LINE_CHANNEL_SECRET, e.source.userId);
+  if (env.DELIVERY_SEAL && env.MORNING_KEY) {
+    const pause = /^(暫停早報|取消早報|停止推播)$/.test(e.message?.text?.trim() || "");
+    const resume = /^(恢復早報|繼續早報)$/.test(e.message?.text?.trim() || "");
+    if (e.type !== "unsend")
+      await enrol(
+        db,
+        env,
+        prefId,
+        e.source.userId,
+        e.type === "unfollow" || pause || (!resume && loadPref(db, prefId).paused),
+      );
+  }
   if (e.type === "unfollow") savePref(db, prefId, "", true);
   if (e.type === "unsend" || e.type === "unfollow") {
     db("DELETE FROM sessions WHERE id=?", id);

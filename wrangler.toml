@@ -20,3 +20,6 @@ new_sqlite_classes = ["Inbox"]
 
 [observability]
 enabled = false
+
+[triggers]
+crons = ["17 0 * * *"]
