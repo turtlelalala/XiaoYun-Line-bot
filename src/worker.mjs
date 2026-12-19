@@ -1,0 +1,77 @@
+import { verify, eligible, handle, tables, prune } from "./line.mjs";
+
+export class Inbox {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.db = (q, ...args) => ctx.storage.sql.exec(q, ...args).toArray();
+    tables(this.db);
+    this.queue = Promise.resolve();
+  }
+  async fetch(req) {
+    const e = await req.json();
+    const cfg = { ...this.env, AUDIO_BASE_URL: this.env.AUDIO_BASE_URL || this.env.PUBLIC_ORIGIN };
+    const result = this.queue.then(() => handle(e, cfg, this.db));
+    this.queue = result.catch(() => {});
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 3600000);
+    try {
+      await result;
+      return new Response("ok");
+    } catch {
+      return new Response("failed", { status: 502 });
+    }
+  }
+  async alarm() {
+    prune(this.db, Date.now());
+    if (
+      this.db("SELECT id FROM sessions LIMIT 1").length ||
+      this.db("SELECT id FROM receipts LIMIT 1").length
+    )
+      await this.ctx.storage.setAlarm(Date.now() + 3600000);
+  }
+}
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (request.method === "GET" && ["/", "/healthz"].includes(url.pathname))
+      return new Response("XiaoYun 2");
+    if (
+      ["GET", "HEAD"].includes(request.method) &&
+      /^\/static\/audio\/meows\/[a-z_]+\.m4a$/.test(url.pathname)
+    ) {
+      url.pathname = url.pathname.slice(7);
+      return env.ASSETS.fetch(new Request(url, request));
+    }
+    if (url.pathname !== "/callback" || request.method !== "POST") return new Response(null, { status: 404 });
+    if (!env.LINE_CHANNEL_SECRET || !env.LINE_CHANNEL_ACCESS_TOKEN)
+      return new Response(null, { status: 503 });
+    if (Number(request.headers.get("content-length")) > 1048576) return new Response(null, { status: 413 });
+    const bytes = await request.arrayBuffer();
+    if (bytes.byteLength > 1048576) return new Response(null, { status: 413 });
+    if (!(await verify(bytes, request.headers.get("x-line-signature"), env.LINE_CHANNEL_SECRET)))
+      return new Response(null, { status: 401 });
+    let body;
+    try {
+      body = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      return new Response(null, { status: 400 });
+    }
+    if (!Array.isArray(body?.events)) return new Response(null, { status: 400 });
+    const list = body.events.filter((e) => eligible(e, env));
+    if (list.length) {
+      const inbox = env.INBOX.get(env.INBOX.idFromName("line"));
+      ctx.waitUntil(
+        (async () => {
+          for (const e of list) {
+            const r = await inbox.fetch("https://internal/event", {
+              method: "POST",
+              body: JSON.stringify(e),
+            });
+            if (!r.ok) console.warn("LINE delivery failed");
+          }
+        })(),
+      );
+    }
+    return new Response("OK");
+  },
+};

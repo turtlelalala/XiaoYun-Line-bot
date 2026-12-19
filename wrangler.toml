@@ -1,0 +1,22 @@
+name = "xiaoyun-line"
+main = "src/worker.mjs"
+compatibility_date = "2026-08-01"
+workers_dev = true
+preview_urls = false
+[assets]
+directory = "./static"
+binding = "ASSETS"
+
+[ai]
+binding = "AI"
+
+[[durable_objects.bindings]]
+name = "INBOX"
+class_name = "Inbox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Inbox"]
+
+[observability]
+enabled = false

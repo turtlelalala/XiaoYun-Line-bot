@@ -1,0 +1,9 @@
+.env*
+.dev.vars*
+.wrangler/
+node_modules/
+__pycache__/
+*.db*
+.venv/
+*.log
+*.pem
