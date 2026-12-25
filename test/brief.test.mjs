@@ -50,8 +50,9 @@ test("real date ranges and birthdays survive the calendar boundary, outages neve
   assert.doesNotMatch(payload, /早上|中午|傍晚|undefined|NaN/);
   assert.equal(upcoming("2026-12-31")[0].date, "2027-01-01");
   const [failed] = await digest("2027-01-01", data, { fetch: async () => new Response("", { status: 502 }) });
-  assert.match(failed.text, /氣象署.*\n.*元旦/s);
-  assert.doesNotMatch(failed.text, /°C|%|昨天/);
+  assert.match(failed.altText, /元旦/);
+  assert.match(JSON.stringify(failed), /氣象署/);
+  assert.doesNotMatch(JSON.stringify(failed), /°C|%|昨天|沒拿到/);
 });
 test("daily layouts fit the LINE size budget and each shortcut routes locally", async () => {
   const commands = new Set();

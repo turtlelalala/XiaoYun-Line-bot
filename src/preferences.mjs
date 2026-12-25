@@ -22,23 +22,31 @@ export async function readRequest(req, secret, now = Date.now()) {
   if (!/^[a-zA-Z0-9+/]{43}=$/.test(auth || "")) return "";
   const msg = await req.text();
   const [time, id] = msg.split("\n");
-  if (!/^\d{13}\n[a-zA-Z0-9+/]{43}=$/.test(msg) || Math.abs(now - Number(time)) > 60000) return "";
+  if (!/^\d{13}\n(?:[a-zA-Z0-9+/]{43}=|weather)$/.test(msg) || Math.abs(now - Number(time)) > 60000)
+    return "";
   const valid = await verify("read/v1/" + msg, auth, secret);
   return valid ? id : "";
 }
-export async function readRemote(origin, secret, uid, fetcher = fetch, now = Date.now()) {
-  if (!secret || !uid || new URL(origin).protocol !== "https:" || new URL(origin).origin !== origin)
+async function readMorning(origin, secret, id, fetcher, now) {
+  if (!secret || new URL(origin).protocol !== "https:" || new URL(origin).origin !== origin)
     throw Error("missing preferences");
-  const body = String(now) + "\n" + (await cityKey(secret, uid));
+  const body = String(now) + "\n" + id;
   const res = await fetcher(origin + "/morning", {
     method: "POST",
     body,
     headers: { "X-Morning-Signature": await sign(secret, "read/v1/" + body) },
     redirect: "manual",
-    signal: AbortSignal.timeout(6500),
+    signal: AbortSignal.timeout(id === "weather" ? 11000 : 6500),
   });
-  if (!res.ok) throw Error("no preferences");
-  const obj = await res.json();
+  if (!res.ok) throw Object.assign(Error("morning lookup failed"), { status: res.status });
+  return res.json();
+}
+export const weatherProbe = (origin, secret, fetcher = fetch) =>
+  readMorning(origin, secret, "weather", fetcher, Date.now());
+
+export async function readRemote(origin, secret, uid, fetcher = fetch, now = Date.now()) {
+  if (!secret || !uid) throw Error("missing preferences");
+  const obj = await readMorning(origin, secret, await cityKey(secret, uid), fetcher, now);
   if (typeof obj.paused !== "boolean" || cityName(obj.city) !== obj.city) throw Error("invalid preferences");
   return {
     city: obj.city,

@@ -152,8 +152,10 @@ export async function forecast(iso, io, city = "台北", { start = 6, end: until
   const from = Math.max(start, current);
   if (from >= until) throw Error("period passed");
   const [, , id] = places[city];
+  // Workers rejects a global fetch called with the injected I/O object as its receiver.
+  const fetcher = io.fetch;
   async function get(url, ms) {
-    const res = await io.fetch(url, {
+    const res = await fetcher(url, {
       signal: AbortSignal.timeout(ms),
       cf: { cacheEverything: true, cacheTtl: 900 },
     });

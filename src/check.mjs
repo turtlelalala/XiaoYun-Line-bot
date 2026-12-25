@@ -1,8 +1,23 @@
+import { calendarOnly } from "./brief.mjs";
+import { weatherProbe } from "./preferences.mjs";
 import { townUrl } from "./forecast.mjs";
 import { respond } from "./respond.mjs";
 import { digest } from "./digest.mjs";
 import { dateInTaipei } from "./calendar.mjs";
 import { lineApi, pushAllowance } from "./line-api.mjs";
+
+// Check the deployed Worker, not the Node runner's copy of fetch.
+export async function checkWeather(env, fetcher = fetch) {
+  const { card, source } = await weatherProbe(env.MORNING_ORIGIN, env.MORNING_KEY, fetcher);
+  if (
+    !["中央氣象署", "Open-Meteo"].includes(source) ||
+    card?.type !== "flex" ||
+    card.contents?.type !== "carousel"
+  )
+    throw Error("missing live weather card");
+  await lineApi(env, fetcher, "message/validate/push", { messages: [card] });
+  return source;
+}
 
 // Operator-triggered validation only. No message is sent to a LINE user.
 // Never print provider bodies, the callback URL, channel details or quota counts.
@@ -37,6 +52,9 @@ export async function validate(env, io = { fetch }, probe = false) {
     if (messages[0].type !== "flex") throw Error("missing card");
     await request("message/validate/push", { messages });
   }
+  await request("message/validate/push", {
+    messages: [calendarOnly(date, 0, env.MORNING_ORIGIN, "", "台北")],
+  });
   for (const items of [
     ["找小雲", "玩球", "餵小雲", "小雲的秘密", "小雲狀態"],
     ["功能", "台大行事曆", "台北天氣", "呼嚕", "更換城市"],

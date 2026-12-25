@@ -1,7 +1,7 @@
 import { day, birthday, shift } from "./calendar.mjs";
 import { cityName } from "./places.mjs";
 import { forecast } from "./forecast.mjs";
-import { brief, missingWeather } from "./brief.mjs";
+import { brief, calendarOnly } from "./brief.mjs";
 
 function knownDays(date, start) {
   if (
@@ -32,13 +32,14 @@ export async function digest(date, env = {}, io = { fetch }) {
     if (next) names.push("明天起是台大" + next);
   }
   const notice = names.join("、");
+  const days = owner && knownDays(date, env.KNOWN_DATE);
   let w;
   try {
     w = io.forecasts?.get(city) ?? (await forecast(date, io, city));
     io.forecasts?.set(city, w);
   } catch {
-    return io.deferMissing ? [] : [missingWeather(city, notice)];
+    if (io.deferMissing || !owner) return [];
+    return [calendarOnly(date, days, env.PUBLIC_ORIGIN, notice, city)];
   }
-  const days = owner && knownDays(date, env.KNOWN_DATE);
   return [brief({ date, w, notice, calendar: owner, origin: env.PUBLIC_ORIGIN, days })];
 }

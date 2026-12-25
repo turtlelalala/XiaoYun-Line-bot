@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { townForecast, describeWeather, forecast, weatherUrl } from "../src/forecast.mjs";
 import { rainPlan, chartData } from "../src/rain.mjs";
+import { digest } from "../src/digest.mjs";
 import { respond } from "../src/respond.mjs";
 import { cityChange } from "../src/places.mjs";
 import { forecastSample } from "./weather-fixture.mjs";
@@ -163,4 +164,29 @@ test("fallback uses the requested hour's weather and never imports storms from a
   assert.match(result.altText, /19:00–20:00.*最高 1%/);
   assert.match(JSON.stringify(result), /晴/);
   assert.doesNotMatch(JSON.stringify(result), /陣雨|雷雨/);
+});
+
+test("Workers can fetch both sources for the 08:17 digest and direct weather replies", async () => {
+  for (const source of ["中央氣象署", "Open-Meteo"]) {
+    const io = {
+      now: new Date(date + "T00:17Z"),
+      deferMissing: true,
+      async fetch(url) {
+        if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+        if (url.includes("cwa.gov.tw"))
+          return source === "中央氣象署" ? new Response(table()) : new Response(null, { status: 503 });
+        return forecastSample(date, true);
+      },
+    };
+    const [morning] = await digest(date, {}, io);
+    const [reply] = await respond(
+      { type: "message", message: { type: "text", text: "台北天氣" } },
+      {},
+      {},
+      io,
+    );
+    assert.equal(morning?.contents?.type, "carousel");
+    assert.equal(reply?.contents?.type, "bubble");
+    for (const card of [morning, reply]) assert.ok(card.altText.includes(source));
+  }
 });

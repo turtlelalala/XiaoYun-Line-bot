@@ -184,10 +184,12 @@ test("explicit web queries omit history, demand references and prevent obvious i
   );
   assert.match(
     await publicSearch("最新消息", {
-      fetch: async () =>
-        new Response(
+      async fetch() {
+        if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+        return new Response(
           "<item><title>測試</title><link>https://news.google.com/items/1</link><pubDate>2026-12-12</pubDate></item>",
-        ),
+        );
+      },
     }),
     /翻到這則/,
   );

@@ -12,23 +12,26 @@ export async function retryKey(date) {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
 
+export function inMorningWindow(now) {
+  const hour = (now.getUTCHours() + 8) % 24;
+  return hour >= 8 && hour < 12;
+}
+
 // Callers submit recipients serially. Keep one account check per batch so a
 // delayed LINE quota counter cannot spend the last slot on two people.
 export function morningBatch(env, io = { fetch }, now = new Date()) {
   const date = dateInTaipei(now);
-  const hour = (now.getUTCHours() + 8) % 24;
-  // One short-lived snapshot per city. If the primary weather service is
-  // unavailable, defer to the next scheduled attempt until the last window.
+  // One snapshot per city. Give both sources until 08:37 before sending the calendar alone.
   const weather = {
     now,
     fetch: io.fetch,
     forecasts: new Map(),
-    deferMissing: hour === 8 && now.getUTCMinutes() < 37,
+    deferMissing: now.getUTCHours() === 0 && now.getUTCMinutes() < 37,
   };
   let remaining;
   return async ({ uid, slot, mode, city }, canSend) => {
     if (!["owner", "guest"].includes(slot) || !["daily", "holidays"].includes(mode)) return "off";
-    if (hour < 8 || hour >= 12) return "outside-window";
+    if (!inMorningWindow(now)) return "outside-window";
     if (mode === "holidays" && (slot !== "owner" || !occasion(date, env).length)) return "normal-day";
     if (!validUid(uid)) throw Error("invalid recipient");
     remaining ??= await pushAllowance(env, io.fetch);

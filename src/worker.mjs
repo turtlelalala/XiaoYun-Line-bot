@@ -1,4 +1,5 @@
 import { scheduleTable, register, deliverMorning, slotFor } from "./schedule.mjs";
+import { digest } from "./digest.mjs";
 import { dateInTaipei } from "./calendar.mjs";
 import { readRequest, loadPref, scheduleRequest } from "./preferences.mjs";
 import { verify } from "./vault.mjs";
@@ -26,11 +27,19 @@ export class Inbox {
     }
     if (path === "/preference") {
       const id = await req.text();
+      const headers = { "Cache-Control": "no-store" };
+      if (id === "weather") {
+        // Signed dry run, fixed public Taipei forecast. No recipient, preferences or private dates.
+        const forecasts = new Map();
+        const [card] = await digest(dateInTaipei(), {}, { fetch, forecasts, deferMissing: true });
+        if (!card) return new Response(null, { status: 503, headers });
+        return Response.json({ card, source: forecasts.get("台北").source }, { headers });
+      }
       const row = slotFor(this.db, id);
       const sent = row?.sent === dateInTaipei();
       return Response.json(
         { ...loadPref(this.db, id), sent, slot: row?.slot, mode: row?.mode, ready: row?.ready === 1 },
-        { headers: { "Cache-Control": "no-store" } },
+        { headers },
       );
     }
     const e = await req.json();

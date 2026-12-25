@@ -84,7 +84,8 @@ export async function generate({ t, iso, hour, state, search = false, photo = nu
   if (hasGrant(env) && (await io.reserve(held))) {
     try {
       const data = apiInput(t, state, iso, hour, search, photo, env.CAT_BIRTHDAY);
-      const res = await io.fetch("https://api.openai.com/v1/responses", {
+      const fetcher = io.fetch;
+      const res = await fetcher("https://api.openai.com/v1/responses", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + env.OPENAI_API_KEY },
         body: JSON.stringify(data),
@@ -125,13 +126,13 @@ export async function generate({ t, iso, hour, state, search = false, photo = nu
   );
   return visibleText(r?.response || r?.choices?.[0]?.message?.content || sources(r).text, previous);
 }
-export async function publicSearch(query, io) {
+export async function publicSearch(query, { fetch: fetcher }) {
   // Only a user-requested query goes to a public search service. No ID or chat history.
   const news = /新聞|消息|比賽|賽程|比數|賽果|比分|最近|最新/.test(query);
   const params = new URLSearchParams({ q: query, hl: "zh-TW", gl: "TW", ceid: "TW:zh-Hant" });
   try {
     if (news) {
-      const r = await io.fetch("https://news.google.com/rss/search?" + params, {
+      const r = await fetcher("https://news.google.com/rss/search?" + params, {
         signal: AbortSignal.timeout(4600),
       });
       const body = await r.text();
@@ -160,7 +161,7 @@ export async function publicSearch(query, io) {
         exchars: "210",
         variant: "zh-tw",
       });
-      const r = await io.fetch(url, {
+      const r = await fetcher(url, {
         headers: { "User-Agent": "XiaoYunLineBot/2.0 (https://github.com/turtlelalala/XiaoYun-Line-bot)" },
         signal: AbortSignal.timeout(4500),
       });

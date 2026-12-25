@@ -25,7 +25,8 @@
 
 - 台北預設信義區，支援 12 區。「台大天氣」取大安區。[中央氣象署鄉鎮預報](https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=6300200)每三小時一段，問晚上七點時會顯示涵蓋七點的時段，卡片可點回預報或[雷達回波](https://www.cwa.gov.tw/V8/C/W/OBS_Radar.html)。早報只算當下起尚未結束的時段。
 - 氣象署公開表格過期、缺漏或改版時，以及其他城市，使用 [Open-Meteo](https://open-meteo.com/en/docs) 的逐時預報。每個整點的降水機率對應前一小時。圖表取每三小時的最高值，標題按逐時計算。兩個來源各自計算，不混用。Open-Meteo 免費服務限非商業用途。
-- 以 60% 以上的連續時段為主，未達時才標示 30% 以上的可能時段。這是卡片的篩選規則。機率無法推知整段都在下雨、雨量或確切停雨時間。分時資料不足時只列全日數字，取不到預報時附來源。
+- 以 60% 以上的連續時段為主，未達時才標示 30% 以上的可能時段。這是卡片的篩選規則。機率無法推知整段都在下雨、雨量或確切停雨時間。分時資料不足時只列全日數字。主動查詢遇到斷線時會附預報連結。
+- 早報會重試到 08:37。如果仍拿不到預報，主收件人會收到日曆、預報連結和「再查天氣」按鈕。只訂天氣的人略過該次推播。
 - 日曆收錄[台大 115 學年度](https://m.ntu.edu.tw/service/calendar/v30/calendar.html)的教學重點及[政府辦公日曆](https://www.dgpa.gov.tw/information?pid=12983&uid=41)的 2026、2027 年假日，請在學年與年度交替前更新。各科考試以老師公告為準。選用的馬來西亞假期只供主收件人查詢。
 
 ## 維護入口
@@ -46,8 +47,9 @@
 1. Node 24 執行 `npm test`。Render 相容層使用 Python 3.12，安裝 requirements.txt 後執行 `python -m unittest discover -s test`。本機測試使用模擬服務。
 2. 在 Workers Free 設定 LINE_CHANNEL_SECRET、LINE_CHANNEL_ACCESS_TOKEN。雙人模式另需 MORNING_KEY 和 DELIVERY_SEAL，後者用獨立的 32 個隨機位元組經 Base64 編碼。CAT_BIRTHDAY、KNOWN_DATE、MY_HOLIDAYS 為選填。所有個人設定放 Secrets。CAT_BIRTHDAY 用 YYYY-MM-DD，未填時不估生日。模型只會看到算好的年齡。
 3. 用 Wrangler 部署 [wrangler.toml](wrangler.toml)，保留既有變數。AUDIO_BASE_URL 為自己的 HTTPS 根網址，CHAT_ROSTER 設為 on 可限制在完成核對的名單。單人模式可另限 YOUR_LINE_USER_ID。將 LINE webhook 指到 /callback，驗證空事件。
-4. 在[早報備援庫](https://github.com/turtlelalala/XiaoYun-Line-bot-Pusher)設定名單並執行手動驗證。Worker 每天 08:17 投遞，08:37 重試。GitHub 08:27 只替已登記直接 ID 者備援。三次共用日期與角色的重試識別碼。延至中午即跳過。更新共用程式後，同步調整三個相關庫 workflow 的固定版本。
-5. 如需切回 Render，使用 `gunicorn app:app`，先重驗 webhook。免費主機閒置會休眠，暫存 SQLite 重啟即失去狀態。切換入口前另行處理名單和推播，兩個平台不共用儲存空間。
+4. 在[早報備援庫](https://github.com/turtlelalala/XiaoYun-Line-bot-Pusher)設定名單並執行手動驗證。Worker 每天 08:17 投遞，08:29 與 08:37 重試未成功者。GitHub 預定 08:27 備援已登記直接 ID 者，可能延遲，中午起跳過。各次共用日期與角色的重試識別碼。更新共用程式後，同步調整三個相關庫 workflow 的固定版本。
+5. 每次部署後在備援庫選 `weather`，透過簽章讓正式 Worker 抓取當日台北預報、產生早報，再交由 LINE 驗證格式，無須指定收件人。只有日曆或錯誤文字就會失敗。Node 測試另模擬 [Workers 對 fetch 的呼叫限制](https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors)。
+6. 如需切回 Render，使用 `gunicorn app:app`，先重驗 webhook。免費主機閒置會休眠，暫存 SQLite 重啟即失去狀態。切換入口前另行處理名單和推播，兩個平台不共用儲存空間。
 
 ## 隱私與用量
 

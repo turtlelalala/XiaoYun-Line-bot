@@ -114,19 +114,22 @@ test("require LINE receipts, accept only documented duplicate acknowledgments", 
   }
 });
 
-test("only the last attempt sends a weather outage notice, never stale data", async () => {
+test("on outage only the owner gets a calendar at the last attempt, never an error push", async () => {
   const io = fake(),
     forward = io.fetch;
   io.fetch = (u, o) => (u.includes("open-meteo") ? Response.json({}) : forward(u, o));
-  for (const minute of [17, 27, 37]) {
+  for (const minute of [17, 27, 29, 37]) {
     const time = new Date("2026-12-19T00:" + minute + ":00Z");
     const send = morningBatch(settings, io, time);
     assert.equal(await send(owner, () => true), minute === 37 ? "accepted" : "weather-unavailable");
+    const guest = { ...owner, slot: "guest", uid: "U" + "b".repeat(32) };
+    assert.equal(await send(guest, () => true), "weather-unavailable");
   }
   const sent = io.calls.filter(([url]) => url.endsWith("/message/push"));
   assert.equal(sent.length, 1);
   assert.match(sent[0][1].body, /氣象署/);
-  assert.doesNotMatch(sent[0][1].body, /°C/);
+  assert.doesNotMatch(sent[0][1].body, /°C|沒拿到/);
+  assert.equal(JSON.parse(sent[0][1].body).messages[0].contents.type, "bubble");
 });
 test("two users in the same city share a single weather lookup, never their personal page", async () => {
   const io = fake(),

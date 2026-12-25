@@ -232,8 +232,22 @@ export function brief({ date, w, calendar = false, days, origin, notice = "", cl
     ...(calendar ? [["找小雲", "找小雲"]] : []),
   ]);
 }
-export function missingWeather(city, notice = "") {
+export function calendarOnly(date, days, origin, notice, city) {
+  const id = places[city]?.[2];
+  return quick(
+    {
+      type: "flex",
+      altText: ["小雲日曆", md(date), notice].filter(Boolean).join("　"),
+      contents: calendarPage(date, days, origin, notice),
+    },
+    [
+      ["再查天氣", "我的天氣"],
+      [id ? "中央氣象署" : "Open-Meteo", { type: "uri", uri: id ? townUrl(id) : "https://open-meteo.com/" }],
+    ],
+  );
+}
+export function missingWeather(city) {
   const id = places[city]?.[2];
   const source = id ? "中央氣象署\n" + townUrl(id) : "https://open-meteo.com/";
-  return text([city + "的預報暫時沒拿到。", source, notice].filter(Boolean).join("\n"));
+  return text(city + "的預報暫時沒拿到。\n" + source);
 }

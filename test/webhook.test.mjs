@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { createHmac } from "node:crypto";
 import worker, { Inbox } from "../src/worker.mjs";
+import { checkWeather } from "../src/check.mjs";
+import { forecastSample } from "./weather-fixture.mjs";
+import { dateInTaipei } from "../src/calendar.mjs";
 import { configureSchedule, readRemote } from "../src/preferences.mjs";
 
 test("signed webhook from invitation to threaded replies, non-delivery readback and revocation", async (t) => {
@@ -162,4 +165,36 @@ test("a slow reply in one chat does not block another chat or reorder the same c
     await Promise.all([a, b, other]);
   }
   assert.deepEqual(replies, ["first", "other", "second"]);
+});
+
+test("the signed weather probe exercises the live Inbox and cannot deliver or read a roster", async (t) => {
+  const env = {
+    MORNING_KEY: "sample",
+    MORNING_ORIGIN: "https://example.com",
+    LINE_CHANNEL_ACCESS_TOKEN: "dummy",
+  };
+  const box = new Inbox({ storage: { sql: { exec: () => ({ toArray: () => [] }) } } }, env);
+  box.db = () => assert.fail("no database access during a weather probe");
+  env.INBOX = { idFromName: (id) => id, get: () => ({ fetch: (u, o) => box.fetch(new Request(u, o)) }) };
+  let available = true;
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (url.startsWith(env.MORNING_ORIGIN)) return worker.fetch(new Request(url, opts), env);
+    calls.push(url);
+    if (url.includes("cwa.gov.tw")) return new Response(null, { status: 503 });
+    if (url.includes("open-meteo"))
+      return available ? forecastSample(dateInTaipei(), true) : Response.json({});
+    assert.equal(url, "https://api.line.me/v2/bot/message/validate/push");
+    const body = JSON.parse(opts.body);
+    assert.equal(body.to, undefined);
+    assert.equal(body.messages[0].contents.type, "carousel");
+    return Response.json({});
+  });
+  await assert.rejects(checkWeather({ ...env, MORNING_KEY: "invalid" }));
+  assert.equal(calls.length, 0);
+  assert.equal(await checkWeather(env), "Open-Meteo");
+  assert.equal(calls.length, 3);
+  available = false;
+  await assert.rejects(checkWeather(env));
+  assert.equal(calls.length, 5);
 });
