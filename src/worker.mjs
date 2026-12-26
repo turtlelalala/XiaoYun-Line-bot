@@ -31,7 +31,11 @@ export class Inbox {
       if (id === "weather") {
         // Signed dry run, fixed public Taipei forecast. No recipient, preferences or private dates.
         const forecasts = new Map();
-        const [card] = await digest(dateInTaipei(), {}, { fetch, forecasts, deferMissing: true });
+        const [card] = await digest(
+          dateInTaipei(),
+          { PUBLIC_ORIGIN: this.env.PUBLIC_ORIGIN || this.env.AUDIO_BASE_URL },
+          { fetch, forecasts, deferMissing: true },
+        );
         if (!card) return new Response(null, { status: 503, headers });
         return Response.json({ card, source: forecasts.get("台北").source }, { headers });
       }

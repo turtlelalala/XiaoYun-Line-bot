@@ -40,7 +40,13 @@
 | 收件、去重、用量、發送 | [worker](src/worker.mjs)、[line](src/line.mjs)、[line-api](src/line-api.mjs)、[delivery](src/delivery.mjs) |
 | 名單、偏好與密鑰處理 | [schedule](src/schedule.mjs)、[preferences](src/preferences.mjs)、[vault](src/vault.mjs) |
 
-早報使用 [LINE Flex Message](https://developers.line.biz/en/docs/messaging-api/flex-message-elements/)。日曆標題只含「小雲日曆」四字，以[源雲明體](https://github.com/ButTaiwan/genwan-font/releases/tag/v2.100)排印。重新排字時將 GenWanMin2TW-SB.otf 暫存為 tools/GenWan.otf，用瀏覽器擷取 [wordmark.html](tools/wordmark.html) 的 600 × 150 標題並更新 static/brief/calendar.png。其餘文字與資料由 LINE 顯示，無須每日製圖。小雲的毛色由程式直接回答，不隨模型變動。沒有使用其他貓的照片代替小雲。
+## 早報版面
+
+[LINE Flex Message](https://developers.line.biz/en/docs/messaging-api/flex-message-layout/) 的天氣卡用霧藍到淡紫的漸層，日曆用杏桃到粉紫。天氣卡先列位置、天氣和氣溫，再放大容易遇雨的時段。機率標在各欄上方，欄位較窄時百分號移到圖表標題。日曆只加粗最近一筆行程。
+
+- 兩張卡的標題、單一降雨或降雪時段的起訖時間和日曆日期數字採用[源雲明體](https://github.com/ButTaiwan/genwan-font/releases/tag/v2.100)。[透明字圖](static/brief/dawn)隨 Worker 提供，無須每天製圖。多段時間與一般內文由 LINE 排字。通知摘要保留日期、時段和機率變化。小雲的毛色設定不變，圖示只使用雲朵與貓掌日曆。
+- 配色、欄位、標籤和連結在 [brief.mjs](src/brief.mjs)。部署時請保留 static 目錄，設定 AUDIO_BASE_URL 或 PUBLIC_ORIGIN 為提供這些圖檔的 HTTPS 根網址。沒有設定時會用純文字排版。手動查詢和每日推播共用天氣卡。
+- 只在更換字型或圖示時才需執行[排字工具](tools/lettering.cjs)。把 GenWanMin2TW-SB.otf 放在專案以外，於專案根目錄執行 `npm install --no-save --package-lock=false @napi-rs/canvas@0.1.100` 和 `node tools/lettering.cjs /path/to/GenWanMin2TW-SB.otf`。部署不需要字型檔或繪圖套件。舊版 calendar.png 保留給已送出的卡片。
 
 ## 部署和驗證
 

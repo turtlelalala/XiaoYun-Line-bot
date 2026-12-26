@@ -4,12 +4,8 @@ import { chartData, rainPlan } from "./rain.mjs";
 import { hourText, townUrl } from "./forecast.mjs";
 import { places } from "./places.mjs";
 
-const ink = "#1E2342",
-  blue = "#2639BB",
-  paper = "#FFF7E6",
-  white = "#FFFFFF",
-  mist = "#D8E5FF",
-  lemon = "#FFEC90";
+const sky = { ink: "#204563", soft: "#45617A", link: "#275684", wash: ["#C9E9FB", "#ECF6FF", "#EAE7FF"] };
+const blush = { ink: "#69374C", soft: "#785467", link: "#8E405E", wash: ["#FFE2CA", "#FFF3EF", "#F6E7F7"] };
 const box = (contents, props = {}) => ({ type: "box", layout: "vertical", contents, ...props });
 const row = (contents, props = {}) => box(contents, { layout: "horizontal", alignItems: "center", ...props });
 const copy = (s, size, color, props = {}) => line(s, { size, color, ...props });
@@ -17,23 +13,47 @@ const bold = { weight: "bold" },
   end = { align: "end" },
   center = { align: "center" };
 const rule = (color) => ({ type: "separator", color });
+const hairline = (color) => box([], { height: "1px", backgroundColor: color, flex: 1 });
+const section = (label, color, border) =>
+  row([hairline(border), copy(label, "xs", color, { flex: 0, ...bold, wrap: false }), hairline(border)], {
+    spacing: "lg",
+  });
 const link = (label, uri) => ({ type: "uri", label, uri });
 const week = (d) => "星期" + "日一二三四五六"[new Date(d + "T00:00Z").getUTCDay()];
 const md = (d) => d.slice(5).replace("-", "/");
 const radar = "https://www.cwa.gov.tw/V8/C/W/OBS_Radar.html";
-function page(contents, backgroundColor, props = {}) {
+function page(contents, { wash: [startColor, centerColor, endColor] }) {
   return {
     type: "bubble",
     size: "mega",
     body: box(contents, {
-      backgroundColor,
+      backgroundColor: centerColor,
+      background: { type: "linearGradient", angle: "154deg", startColor, centerColor, endColor },
       paddingAll: "20px",
       spacing: "lg",
       justifyContent: "space-between",
-      ...props,
     }),
   };
 }
+
+// Use pre-typeset, public glyphs only. Names, locations and dates never enter a rendering service.
+const lettering = (origin, name, aspectRatio, flex) => ({
+  type: "image",
+  url: origin + "/brief/dawn/" + name + ".png",
+  size: "full",
+  aspectMode: "fit",
+  aspectRatio,
+  flex,
+});
+function heading(origin, name, date) {
+  const calendar = name === "diary";
+  const colors = calendar ? blush : sky;
+  const title = origin
+    ? lettering(origin, name, "4:1", 11)
+    : copy(calendar ? "小雲日曆" : "天氣預報", "19px", colors.ink, { ...bold, flex: 11 });
+  return row([title, copy(date, "13px", colors.soft, { ...end, flex: 10 })]);
+}
+
 function lunar(date) {
   try {
     const fmt = new Intl.DateTimeFormat("zh-TW-u-ca-chinese", {
@@ -67,94 +87,127 @@ function chart(w) {
     (w.source === "Open-Meteo" ? "每三小時最高" : "分時") +
     (/雪/.test(w.condition) ? "降雪" : "降雨") +
     "機率";
+  const dense = data.length > 6;
+  const sharedUnit = dense || (data.length === 6 && data.some((p) => p.rain === 100));
+  const bars = data.map(({ start, rain }) => {
+    const high = rain >= 60;
+    const fill = high ? "#397FB1" : rain >= 30 ? "#7DAECB" : "#A6BBDC";
+    return box(
+      [
+        box(
+          [
+            copy(rain + (sharedUnit ? "" : "%"), dense ? "11px" : "12px", high ? sky.ink : sky.soft, {
+              ...center,
+              ...(high ? bold : {}),
+              wrap: false,
+              adjustMode: "shrink-to-fit",
+            }),
+            box([], {
+              height: Math.max(2, Math.round(rain * 0.32)) + "px",
+              cornerRadius: "4px",
+              backgroundColor: fill,
+              ...(high
+                ? {
+                    background: {
+                      type: "linearGradient",
+                      angle: "180deg",
+                      startColor: fill,
+                      endColor: "#659FCB",
+                    },
+                  }
+                : {}),
+            }),
+          ],
+          { height: "54px", justifyContent: "flex-end", spacing: "sm" },
+        ),
+        copy(hourText(start) + (dense ? "" : "時"), "11px", sky.soft, center),
+      ],
+      { flex: 1, spacing: "xs" },
+    );
+  });
   return [
     box(
       [
-        row([
-          copy(label, "xs", mist, { flex: 7 }),
-          copy("最高 " + Math.max(...data.map((p) => p.rain)) + "%", "xs", mist, { ...end, flex: 4 }),
-        ]),
-        row(
-          data.map(({ start, rain }) =>
-            box(
-              [
-                box(
-                  [
-                    box([], {
-                      height: Math.max(2, Math.round(rain * 0.45)) + "px",
-                      cornerRadius: "5px",
-                      backgroundColor: rain >= 60 ? lemon : rain >= 30 ? "#AEC4FF" : "#849AED",
-                    }),
-                  ],
-                  { height: "46px", justifyContent: "flex-end" },
-                ),
-                copy(hourText(start) + "時", "xs", white, { ...center }),
-              ],
-              { flex: 1, spacing: "sm" },
-            ),
-          ),
-          { spacing: "sm" },
-        ),
+        section(label + (sharedUnit ? "（%）" : ""), sky.soft, "#BBCCE1"),
+        row(bars, { spacing: dense ? "2px" : "6px" }),
       ],
-      { spacing: "md" },
+      {
+        spacing: "md",
+      },
     ),
   ];
 }
-function forecastPage(date, w, plan, clothes) {
-  const cwa = w.source === "中央氣象署";
-  const big = plan.headline.split("\n");
+
+function headline(value, origin) {
+  const single = /^(\d\d):00–(\d\d):00$/.exec(value);
+  if (origin && single) {
+    return row(
+      [
+        lettering(origin, "hour-" + single[1], "5:2", 10),
+        box([], { height: "2px", backgroundColor: "#5A849F", flex: 2 }),
+        lettering(origin, "hour-" + single[2], "5:2", 10),
+      ],
+      { spacing: "sm" },
+    );
+  }
+  const count = value.split("\n").length;
+  return copy(
+    value.replaceAll("–", " – "),
+    count > 2 ? "20px" : count === 2 ? "25px" : single ? "27px" : "31px",
+    sky.ink,
+    {
+      ...bold,
+      ...center,
+      adjustMode: "shrink-to-fit",
+    },
+  );
+}
+
+function forecastPage(date, w, plan, clothes, origin) {
   return page(
     [
-      row([
-        copy(w.place, "sm", white, { ...bold, flex: 6 }),
-        copy(md(date) + "  " + week(date), "sm", mist, { ...end, flex: 5 }),
-      ]),
+      heading(origin, /雨/.test(w.condition) ? "rain" : "weather", md(date) + "  " + week(date)),
+      row(
+        [
+          copy(w.place, "13px", sky.ink, { ...bold, flex: 0, wrap: false }),
+          copy(w.condition, "13px", sky.soft, { ...end, adjustMode: "shrink-to-fit" }),
+          copy(w.degrees, "16px", sky.ink, {
+            ...bold,
+            ...end,
+            flex: 0,
+            wrap: false,
+            adjustMode: "shrink-to-fit",
+          }),
+        ],
+        { spacing: "6px" },
+      ),
+      rule("#BBD4E7"),
       box(
         [
-          copy(plan.label, "md", mist, bold),
-          copy(
-            plan.headline.replaceAll("–", " – "),
-            big.length > 2 ? "21px" : big.length === 2 ? "28px" : "33px",
-            lemon,
-            bold,
-          ),
-          ...(plan.detail ? [copy(plan.detail, "sm", white)] : []),
+          copy(plan.label, "sm", sky.soft, center),
+          headline(plan.headline, origin),
+          ...(plan.detail ? [copy(plan.detail, "sm", sky.ink, center)] : []),
+          ...(clothes ? [copy(clothes, "sm", sky.ink, center)] : []),
         ],
-        { spacing: "xs" },
+        { spacing: "sm" },
       ),
       ...chart(w),
-      rule("#647ADB"),
+      rule("#C0CBE3"),
       row([
-        copy(w.condition, "md", white, { ...bold, flex: 5 }),
-        copy(w.degrees, "xl", white, { ...bold, ...end, flex: 5 }),
-      ]),
-      ...(clothes ? [copy(clothes, "sm", white)] : []),
-      row([
-        copy(w.source + " ↗", "xs", mist, { action: link("看預報", w.url) }),
-        ...(cwa
-          ? [copy("看雷達回波 ↗", "xs", white, { ...bold, ...end, action: link("看雷達回波", radar) })]
+        copy(w.source + " ↗", "xs", sky.link, { action: link("看預報", w.url) }),
+        ...(w.source === "中央氣象署"
+          ? [copy("看雷達回波 ↗", "xs", sky.link, { ...end, action: link("看雷達回波", radar) })]
           : []),
       ]),
     ],
-    blue,
-    { background: { type: "linearGradient", angle: "155deg", startColor: "#374DDA", endColor: "#18266F" } },
+    sky,
   );
 }
 
 function calendarPage(date, days, origin, notice) {
   const month = Number(date.slice(5, 7)),
     lunarDay = lunar(date);
-  const title = origin
-    ? {
-        type: "image",
-        url: origin + "/brief/calendar.png",
-        size: "full",
-        aspectRatio: "4:1",
-        aspectMode: "fit",
-        flex: 5,
-      }
-    : copy("小雲日曆", "xl", ink, { ...bold, flex: 5 });
-  const events = upcoming(date).map((d) => {
+  const events = upcoming(date).map((d, index) => {
     const names = [d.holiday, ...d.start.map((v) => v.split("，")[0])].filter(Boolean);
     const name =
       d.holiday && d.start.length
@@ -167,48 +220,45 @@ function calendarPage(date, days, origin, notice) {
           ? " 起"
           : "";
     return row([
-      copy(md(d.date) + span, "sm", "#6A5D57", { flex: 5 }),
-      copy(name, "sm", ink, { ...bold, flex: 8 }),
+      copy(md(d.date) + span, "sm", blush.soft, { flex: 5 }),
+      copy(name, "15px", blush.ink, { flex: 8, ...(index === 0 ? bold : {}) }),
     ]);
   });
   const today = day(date);
   const special = notice.startsWith("明天起")
     ? ""
     : notice || today.campus.filter((v) => v.includes("考週")).join("、");
+  const numeral = date.slice(8);
   return page(
     [
-      row([title, copy(date.slice(0, 4) + " 年 " + month + " 月", "sm", ink, { ...end, flex: 6 })]),
+      heading(origin, "diary", date.slice(0, 4) + " 年 " + month + " 月"),
       row([
-        copy(date.slice(8), "76px", "#C63F25", { ...bold, flex: 6 }),
+        origin
+          ? lettering(origin, "day-" + numeral, "55:38", 5)
+          : copy(numeral, "72px", blush.link, { flex: 5 }),
         box(
           [
-            copy(week(date), "xl", ink, { ...bold, ...end }),
-            ...(lunarDay ? [copy(lunarDay, "sm", "#6A5D57", end)] : []),
+            copy(week(date), "23px", blush.ink, { ...bold, ...end }),
+            ...(lunarDay ? [copy(lunarDay, "sm", blush.soft, end)] : []),
           ],
-          { flex: 6, spacing: "xs" },
+          { flex: 7, spacing: "xs" },
         ),
       ]),
-      ...(special ? [copy(special, "sm", "#B33D24", bold)] : []),
-      rule("#DCCEB8"),
-      box(
-        [
-          copy("近期日程", "xs", "#985037", bold),
-          ...(events.length ? events : [copy("請看最新行事曆", "sm", ink)]),
-        ],
-        { spacing: "md" },
-      ),
-      rule("#DCCEB8"),
+      ...(special ? [copy(special, "sm", blush.link, bold)] : []),
+      section("近期日程", blush.link, "#E4C9CE"),
+      box(events.length ? events : [copy("請看最新行事曆", "sm", blush.ink)], { spacing: "md" }),
+      rule("#E2CBDD"),
       row([
-        copy(days ? "🐾  認識第 " + days + " 天" : "🐾", "xs", "#6A5D57", { flex: 6 }),
-        copy("台大行事曆 ↗", "xs", blue, { ...bold, ...end, flex: 5, action: link("台大行事曆", NTU) }),
+        copy(days ? "🐾  認識第 " + days + " 天" : "台北時間", "xs", blush.soft, { flex: 6 }),
+        copy("台大行事曆 ↗", "xs", blush.link, { ...end, flex: 5, action: link("台大行事曆", NTU) }),
       ]),
     ],
-    paper,
+    blush,
   );
 }
 export function brief({ date, w, calendar = false, days, origin, notice = "", clothes = "" }) {
   const plan = rainPlan(w);
-  const main = forecastPage(date, w, plan, clothes);
+  const main = forecastPage(date, w, plan, clothes, origin);
   const contents = calendar
     ? { type: "carousel", contents: [main, calendarPage(date, days, origin, notice)] }
     : main;

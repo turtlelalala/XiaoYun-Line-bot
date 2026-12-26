@@ -100,6 +100,7 @@ async function processEvent(e, env, db, fetcher, now, id) {
   const cap = Math.min(4500, Number(env.OPENAI_LIMIT_CENTS || 3000));
   const io = {
     city: pref.city,
+    publicOrigin: env.PUBLIC_ORIGIN || env.AUDIO_BASE_URL,
     hasDigest: slot?.mode === "daily" && !pref.paused,
     morningToday: slot?.sent === today,
     setCity: (city) => savePref(db, prefId, city, pref.paused),

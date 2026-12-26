@@ -170,6 +170,7 @@ test("a slow reply in one chat does not block another chat or reorder the same c
 test("the signed weather probe exercises the live Inbox and cannot deliver or read a roster", async (t) => {
   const env = {
     MORNING_KEY: "sample",
+    AUDIO_BASE_URL: "https://example.com",
     MORNING_ORIGIN: "https://example.com",
     LINE_CHANNEL_ACCESS_TOKEN: "dummy",
   };
@@ -188,6 +189,9 @@ test("the signed weather probe exercises the live Inbox and cannot deliver or re
     const body = JSON.parse(opts.body);
     assert.equal(body.to, undefined);
     assert.equal(body.messages[0].contents.type, "carousel");
+    const [weather, calendar] = body.messages[0].contents.contents;
+    assert.match(JSON.stringify(weather), /brief\/dawn\/(rain|weather)\.png/);
+    assert.match(JSON.stringify(calendar), /brief\/dawn\/diary\.png/);
     return Response.json({});
   });
   await assert.rejects(checkWeather({ ...env, MORNING_KEY: "invalid" }));

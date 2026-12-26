@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { brief } from "../src/brief.mjs";
 import { digest } from "../src/digest.mjs";
 import { shift, upcoming, NTU } from "../src/calendar.mjs";
 import { readFileSync } from "node:fs";
@@ -9,6 +10,15 @@ import { forecastSample } from "./weather-fixture.mjs";
 const origin = "https://example.com";
 const data = { PUBLIC_ORIGIN: origin, KNOWN_DATE: "2025-12-25" };
 const io = { fetch: async () => forecastSample(), now: new Date("2026-12-19T00:17Z") };
+function art(component) {
+  if (component.type === "bubble") return art(component.body);
+  if (component.type === "image") {
+    assert.ok(component.url.startsWith(origin + "/brief/dawn/"));
+    return [component.url.split("/").at(-1)];
+  }
+  return component.contents?.flatMap(art) || [];
+}
+
 test("one carousel, guest only gets weather, no unrelated cat images or filler", async () => {
   const date = "2026-12-25";
   const [a] = await digest(date, data, io);
@@ -22,11 +32,21 @@ test("one carousel, guest only gets weather, no unrelated cat images or filler",
   const [weather, calendar] = a.contents.contents;
   assert.deepEqual(b.contents, weather);
   assert.match(JSON.stringify(weather), /星期五/);
-  assert.doesNotMatch(JSON.stringify(weather), /"image"|任務|宜忌|甩|喵|白貓|食物/);
-  const title = calendar.body.contents[0].contents[0];
-  assert.equal(title.url, origin + "/brief/calendar.png");
-  const png = readFileSync("static" + new URL(title.url).pathname);
-  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [600, 150]);
+  assert.doesNotMatch(JSON.stringify(weather), /任務|宜忌|甩|喵|白貓|食物/);
+  assert.deepEqual(art(weather), ["rain.png"]);
+  assert.deepEqual(art(calendar), ["diary.png", "day-25.png"]);
+  for (const page of [weather, calendar]) {
+    const bg = page.body.background;
+    assert.equal(bg.type, "linearGradient");
+    assert.equal(page.body.backgroundColor, bg.centerColor);
+    for (const color of [bg.startColor, bg.centerColor, bg.endColor])
+      assert.ok(
+        color
+          .slice(1)
+          .match(/../g)
+          .every((v) => parseInt(v, 16) >= 190),
+      );
+  }
   for (const page of a.contents.contents) assert.ok(Buffer.byteLength(JSON.stringify(page)) < 12000);
 });
 test("real date ranges and birthdays survive the calendar boundary, outages never fake percentages", async () => {
@@ -81,4 +101,45 @@ test("asking for this cat's photo never selects another cat", async () => {
     assert.equal(result[0].type, "text");
     assert.doesNotMatch(result[0].text, /https|Pexels/);
   }
+});
+
+test("all clock, day and title images are small local transparent PNGs of the declared shape", () => {
+  function check(file, width, height) {
+    const png = readFileSync("static/brief/dawn/" + file + ".png");
+    assert.ok(png.length < 50000);
+    assert.equal(png.subarray(1, 4).toString(), "PNG");
+    assert.equal(png[25], 6); // RGBA
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height]);
+  }
+  for (const title of ["diary", "weather", "rain"]) check(title, 640, 160);
+  for (let i = 0; i <= 31; i++) {
+    const n = String(i).padStart(2, "0");
+    if (i <= 24) check("hour-" + n, 480, 192);
+    if (i > 0) check("day-" + n, 440, 304);
+  }
+});
+
+test("display hours agree with the text alternative and preserve gaps, zeroes and midnight", () => {
+  const date = "2026-12-26";
+  const w = {
+    place: "台北",
+    source: "中央氣象署",
+    url: origin,
+    condition: "短暫雨",
+    degrees: "10–12°C",
+    periods: [60, 80, 40, 30, 20, 0].map((rain, i) => ({ start: i ? 6 + i * 3 : 8, end: 9 + i * 3, rain })),
+  };
+  const card = brief({ date, w, origin });
+  assert.match(card.altText, /08:00–12:00/);
+  assert.deepEqual(art(card.contents), ["rain.png", "hour-08.png", "hour-12.png"]);
+  assert.match(JSON.stringify(card.contents), /60%.*80%.*40%.*30%.*20%.*"0%"/);
+  assert.match(JSON.stringify(brief({ date, w }).contents), /08:00 – 12:00/);
+  w.periods.at(-1).rain = 100;
+  const split = brief({ date, w, origin });
+  assert.match(split.altText, /08:00–12:00、21:00–24:00/);
+  assert.match(JSON.stringify(split.contents), /分時降雨機率（%）.*"100"/);
+  assert.doesNotMatch(JSON.stringify(split.contents), /"100%"/);
+  assert.deepEqual(art(split.contents), ["rain.png"]);
+  w.periods.forEach((p) => (p.rain = 80));
+  assert.deepEqual(art(brief({ date, w, origin }).contents), ["rain.png", "hour-08.png", "hour-24.png"]);
 });

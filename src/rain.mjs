@@ -38,7 +38,7 @@ export function rainPlan({ periods, rain, condition }) {
   const before = periods.filter((p) => p.end <= window.start);
   let detail;
   if (later.length) {
-    detail = window.end + " 點後" + kind + "機率降到 " + spread(later) + "。";
+    detail = window.end + " 點後" + kind + "機率 " + spread(later) + "。";
   } else if (before.length) {
     detail = window.start + " 點前" + kind + "機率 " + spread(before) + "。";
   } else {

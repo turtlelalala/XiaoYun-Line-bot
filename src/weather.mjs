@@ -54,7 +54,7 @@ async function weatherCard(date, io, city, t, now, hours) {
         : w.min <= 21
           ? "帶件薄外套。"
           : "短袖就可以。";
-    return brief({ date, w, clothes });
+    return brief({ date, w, clothes, origin: io.publicOrigin });
   } catch {
     return missingWeather(city);
   }
