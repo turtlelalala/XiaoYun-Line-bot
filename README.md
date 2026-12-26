@@ -1,5 +1,26 @@
 # 小雲的窗台
 
+問完「明天台大天氣」，再問「那晚上七點呢？」小雲會接著查剛才的地點。這個 LINE Bot 也會整理校曆、發送早報，還能陪你玩一局接球。
+
+[使用指令](#使用指令) · [在本機試玩](docs/quickstart.md) · [系統架構](docs/architecture.md) · [維護入口](#維護入口) · [部署和驗證](#部署和驗證) · [隱私與用量](#隱私與用量)
+
+![小雲的早報示意。合成預報顯示信義區 09 至 15 時容易下雨，日曆列出接下來的校務活動與假日。](docs/assets/morning-brief.png)
+
+<sub>以合成天氣資料與公開校曆製作的版面示意。[重現早報內容](docs/quickstart.md#重現首頁的早報)</sub>
+
+## 小雲系列
+
+這裡是主程式。想看其他功能時，可以從下表直接找到對應的程式庫。
+
+| 想做的事 | 專案 | 執行範圍 |
+| --- | --- | --- |
+| 跟小雲聊天、玩球、查天氣 | **小雲的窗台**（本庫） | LINE 回覆、個人偏好與早報排程 |
+| 看明天的降雨時段 | [天氣預覽](https://github.com/turtlelalala/XiaoYun-Line-bot-Daily-Broadcast) | 只印出台北信義區的預報摘要 |
+| 看放假和考試日期 | [校曆與假日預覽](https://github.com/turtlelalala/XiaoYun-Line-bot-Holiday-Broadcast) | 只列今天及未來 31 天的公開日程 |
+| 查名單、排程與漏送 | [早報備援](https://github.com/turtlelalala/XiaoYun-Line-bot-Pusher) | 核對設定，符合條件才補送 |
+
+## 使用指令
+
 小雲是綠眼睛的黑白賓士貓。直接叫「小雲」，牠會應聲。傳「找小雲」開窗邊的互動卡，傳「功能」看選單。
 
 | 想做的事 | 可以傳 |
@@ -27,7 +48,7 @@
 - 氣象署公開表格過期、缺漏或改版時，以及其他城市，使用 [Open-Meteo](https://open-meteo.com/en/docs) 的逐時預報。每個整點的降水機率對應前一小時。圖表取每三小時的最高值，標題按逐時計算。兩個來源各自計算，不混用。Open-Meteo 免費服務限非商業用途。
 - 以 60% 以上的連續時段為主，未達時才標示 30% 以上的可能時段。這是卡片的篩選規則。機率無法推知整段都在下雨、雨量或確切停雨時間。分時資料不足時只列全日數字。主動查詢遇到斷線時會附預報連結。
 - 早報會重試到 08:37。如果仍拿不到預報，主收件人會收到日曆、預報連結和「再查天氣」按鈕。只訂天氣的人略過該次推播。
-- 日曆收錄[台大 115 學年度](https://m.ntu.edu.tw/service/calendar/v30/calendar.html)的教學重點及[政府辦公日曆](https://www.dgpa.gov.tw/information?pid=12983&uid=41)的 2026、2027 年假日，請在學年與年度交替前更新。各科考試以老師公告為準。選用的馬來西亞假期只供主收件人查詢。
+- 日曆收錄[台大 115 學年度](https://m.ntu.edu.tw/service/calendar/v30/calendar.html)的教學重點及[政府辦公日曆](https://www.dgpa.gov.tw/information?pid=12983&uid=41)的 2026、2027 年假日，請在學年與年度交替前更新。各科考試以老師公告為準。選填馬來西亞假期前，單人模式請用 YOUR_LINE_USER_ID 限制使用者，雙人模式請開啟 CHAT_ROSTER 並核對名單。未限制使用者時，請勿填入私人行程。
 
 ## 維護入口
 
@@ -51,7 +72,7 @@
 ## 部署和驗證
 
 1. Node 24 執行 `npm test`。Render 相容層使用 Python 3.12，安裝 requirements.txt 後執行 `python -m unittest discover -s test`。本機測試使用模擬服務。
-2. 在 Workers Free 設定 LINE_CHANNEL_SECRET、LINE_CHANNEL_ACCESS_TOKEN。雙人模式另需 MORNING_KEY 和 DELIVERY_SEAL，後者用獨立的 32 個隨機位元組經 Base64 編碼。CAT_BIRTHDAY、KNOWN_DATE、MY_HOLIDAYS 為選填。所有個人設定放 Secrets。CAT_BIRTHDAY 用 YYYY-MM-DD，未填時不估生日。模型只會看到算好的年齡。
+2. 在 Workers Free 設定 LINE_CHANNEL_SECRET、LINE_CHANNEL_ACCESS_TOKEN。使用備援庫登記早報排程時，無論一人或兩人都另需 MORNING_KEY 和 DELIVERY_SEAL，後者用獨立的 32 個隨機位元組經 Base64 編碼。CAT_BIRTHDAY、KNOWN_DATE、MY_HOLIDAYS 為選填。所有個人設定放 Secrets。CAT_BIRTHDAY 用 YYYY-MM-DD，未填時不估生日。模型只會看到算好的年齡。
 3. 用 Wrangler 部署 [wrangler.toml](wrangler.toml)，保留既有變數。AUDIO_BASE_URL 為自己的 HTTPS 根網址，CHAT_ROSTER 設為 on 可限制在完成核對的名單。單人模式可另限 YOUR_LINE_USER_ID。將 LINE webhook 指到 /callback，驗證空事件。
 4. 在[早報備援庫](https://github.com/turtlelalala/XiaoYun-Line-bot-Pusher)設定名單並執行手動驗證。Worker 每天 08:17 投遞，08:29 與 08:37 重試未成功者。GitHub 預定 08:27 備援已登記直接 ID 者，可能延遲，中午起跳過。各次共用日期與角色的重試識別碼。更新共用程式後，同步調整三個相關庫 workflow 的固定版本。
 5. 每次部署後在備援庫選 `weather`，透過簽章讓正式 Worker 抓取當日台北預報、產生早報，再交由 LINE 驗證格式，無須指定收件人。只有日曆或錯誤文字就會失敗。Node 測試另模擬 [Workers 對 fetch 的呼叫限制](https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors)。
