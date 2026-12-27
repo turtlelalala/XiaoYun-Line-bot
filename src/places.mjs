@@ -50,6 +50,7 @@ export function nearest(latitude, longitude) {
   let city = "",
     min = 55;
   for (const [k, [lat, lon]] of Object.entries(places)) {
+    if (k === "台北") continue; // Use the actual district for a location pin.
     const distance = Math.hypot(
       (lat - latitude) * 111,
       (lon - longitude) * 111 * Math.cos((latitude * Math.PI) / 180),
@@ -61,13 +62,15 @@ export function nearest(latitude, longitude) {
   }
   return city;
 }
-function picker(city) {
+function picker(city, district) {
   const locations = ["台北", "大安區", "新北", "新竹", "台中", "台南", "高雄", "宜蘭", "吉隆坡", "檳城"];
   return quick(
     text(
       "現在看" +
         city +
-        "。可選城市、輸入「天氣設為大安區」或傳一次 LINE 位置。確認後只記預報點，不記地址或座標。\n\n「清除地點」會回到台北。",
+        "。可選城市、輸入「天氣設為大安區」或傳一次 LINE 位置。確認後只記預報點，不記地址或座標。\n\n「清除地點」會回到" +
+        district +
+        "。",
     ),
     [["分享一次位置", { type: "location" }], ...locations.map((v) => [v, "天氣設為" + v])],
   );
@@ -88,6 +91,7 @@ export function cityChange(clean) {
 export const normalizeCityText = (t) => t.replaceAll("臺", "台").replace(/[。，！!？?、\s]/g, "");
 export function weatherRequest(msg, t, io) {
   const city = cityName(io.city);
+  const district = io.district || "台北";
   if (msg.type === "location") {
     const name = nearest(msg.latitude, msg.longitude);
     if (!name)
@@ -104,16 +108,17 @@ export function weatherRequest(msg, t, io) {
   }
   const clean = normalizeCityText(t);
   if (/^(?:天氣地點|設定天氣|天氣設定|更換城市|換城市|切換城市|設定城市|我的城市|換地方)$/.test(clean))
-    return { direct: picker(city) };
+    return { direct: picker(city, district) };
   const change = cityChange(clean);
-  if (change === null) return { direct: picker(city) };
+  if (change === null) return { direct: picker(city, district) };
   if (change !== undefined) {
+    const selected = !change || change === "台北" ? district : change;
     if (!io.setCity)
-      return { direct: text("現在無法保存地點，先打「" + (change || "台北") + "天氣」看一次。") };
+      return { direct: text("現在無法保存地點，先打「" + selected + "天氣」看一次。") };
     io.setCity(change);
-    if (!change) return { direct: text("地點設定已清除。預報回到台北。") };
+    if (!change) return { direct: text("地點設定已清除。預報回到" + district + "。") };
     return {
-      direct: quick(text("記住了。以後查天氣" + (io.hasDigest ? "和早報" : "") + "都看" + change + "。"), [
+      direct: quick(text("記住了。以後查天氣" + (io.hasDigest ? "和早報" : "") + "都看" + selected + "。"), [
         ["現在看", "我的天氣"],
       ]),
     };
@@ -128,5 +133,10 @@ export function weatherRequest(msg, t, io) {
     /天氣|氣溫|幾度|下雨|降雨|雨傘|帶傘|停雨|雨(?:會|什麼時候|哪時候|幾點|大概|要|何時|下到|停|嗎)|什麼時候.*雨|何時.*雨|幾點.*雨/;
   if (!topic.test(rest) || /喜歡|討厭|好煩|心情|下雨天的|聽歌|歌詞/.test(rest)) return null;
   const tomorrow = /明天|明早|明晚|明日/.test(rest);
-  return { city: mentioned || city, tomorrow, explicit: !!mentioned };
+  const taipei = city.endsWith("區") ? city : district;
+  return {
+    city: mentioned === "台北" ? taipei : mentioned || city,
+    tomorrow,
+    explicit: !!mentioned || clean === "我的天氣",
+  };
 }

@@ -1,7 +1,7 @@
 import { sign } from "./vault.mjs";
 import { lineApi } from "./line-api.mjs";
 import { enrol, claimInvite, invitationCode, slotFor } from "./schedule.mjs";
-import { cityKey, loadPref, savePref } from "./preferences.mjs";
+import { cityKey, defaultDistrict, loadPref, savePref, setPaused } from "./preferences.mjs";
 import { media } from "./media.mjs";
 import { respond } from "./respond.mjs";
 import { text } from "./messages.mjs";
@@ -81,11 +81,12 @@ async function processEvent(e, env, db, fetcher, now, id) {
     joined = await claimInvite(db, env, e.source.userId, prefId, code, fetcher, time);
     if (joined) {
       slot = slotFor(db, prefId);
-      savePref(db, prefId, loadPref(db, prefId).city, false);
+      setPaused(db, prefId, false);
     }
   }
   if ((guarded || code) && !slot) return "ignored";
-  const pref = loadPref(db, prefId);
+  const district = defaultDistrict(env, slot?.slot);
+  const pref = loadPref(db, prefId, district);
   if (slot && e.type !== "unsend" && (e.type === "unfollow" || (!slot.ready && !pref.paused)))
     await enrol(db, env, prefId, e.source.userId, e.type === "unfollow");
   if (e.type === "unfollow") savePref(db, prefId, "", true);
@@ -100,12 +101,13 @@ async function processEvent(e, env, db, fetcher, now, id) {
   const cap = Math.min(4500, Number(env.OPENAI_LIMIT_CENTS || 3000));
   const io = {
     city: pref.city,
+    district,
     publicOrigin: env.PUBLIC_ORIGIN || env.AUDIO_BASE_URL,
     hasDigest: slot?.mode === "daily" && !pref.paused,
     morningToday: slot?.sent === today,
     setCity: (city) => savePref(db, prefId, city, pref.paused),
     pause: async (value) => {
-      savePref(db, prefId, pref.city, value);
+      setPaused(db, prefId, value);
       if (slot) await enrol(db, env, prefId, e.source.userId, value);
     },
     fetch: fetcher,

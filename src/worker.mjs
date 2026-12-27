@@ -1,7 +1,7 @@
 import { scheduleTable, register, deliverMorning, slotFor } from "./schedule.mjs";
 import { digest } from "./digest.mjs";
 import { dateInTaipei } from "./calendar.mjs";
-import { readRequest, loadPref, scheduleRequest } from "./preferences.mjs";
+import { defaultDistrict, readRequest, loadPref, scheduleRequest } from "./preferences.mjs";
 import { verify } from "./vault.mjs";
 import { eligible, handle, tables, prune } from "./line.mjs";
 
@@ -29,20 +29,35 @@ export class Inbox {
       const id = await req.text();
       const headers = { "Cache-Control": "no-store" };
       if (id === "weather") {
-        // Signed dry run, fixed public Taipei forecast. No recipient, preferences or private dates.
-        const forecasts = new Map();
-        const [card] = await digest(
-          dateInTaipei(),
-          { PUBLIC_ORIGIN: this.env.PUBLIC_ORIGIN || this.env.AUDIO_BASE_URL },
-          { fetch, forecasts, deferMissing: true },
-        );
-        if (!card) return new Response(null, { status: 503, headers });
-        return Response.json({ card, source: forecasts.get("台北").source }, { headers });
+        // Test configured defaults without reading the roster, overrides or private dates.
+        const date = dateInTaipei();
+        const preview = async (slot) => {
+          const city = defaultDistrict(this.env, slot);
+          if (city === "台北" && (slot === "guest" || this.env.OWNER_DISTRICT)) return null;
+          const forecasts = new Map();
+          const [card] = await digest(
+            date,
+            {
+              PUBLIC_ORIGIN: this.env.PUBLIC_ORIGIN || this.env.AUDIO_BASE_URL,
+              CITY: city,
+              WEATHER_ONLY: slot === "guest",
+            },
+            { fetch, forecasts, deferMissing: true },
+          );
+          return card && { card, source: forecasts.get(city).source };
+        };
+        const [owner, guest] = await Promise.all([
+          preview("owner"),
+          this.env.GUEST_DISTRICT ? preview("guest") : null,
+        ]);
+        if (!owner || (this.env.GUEST_DISTRICT && !guest)) return new Response(null, { status: 503, headers });
+        return Response.json({ ...owner, guest }, { headers });
       }
       const row = slotFor(this.db, id);
       const sent = row?.sent === dateInTaipei();
+      const pref = loadPref(this.db, id, defaultDistrict(this.env, row?.slot));
       return Response.json(
-        { ...loadPref(this.db, id), sent, slot: row?.slot, mode: row?.mode, ready: row?.ready === 1 },
+        { ...pref, sent, slot: row?.slot, mode: row?.mode, ready: row?.ready === 1 },
         { headers },
       );
     }

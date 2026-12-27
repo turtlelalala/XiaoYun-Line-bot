@@ -5,9 +5,23 @@ import { cityName } from "./places.mjs";
 // Only a keyed identifier is shared with the signed digest lookup.
 // The webhook never sends a raw LINE user ID to the weather service.
 export const cityKey = (secret, user) => sign(secret, "preferences/v1/" + user);
-export function loadPref(db, id) {
+export function defaultDistrict(env, slot) {
+  const name = slot === "owner" ? env.OWNER_DISTRICT : slot === "guest" ? env.GUEST_DISTRICT : "";
+  const district = cityName(name?.trim());
+  return district.endsWith("區") ? district : "台北";
+}
+export function loadPref(db, id, district = "台北") {
   const stored = db("SELECT city,paused FROM preferences WHERE id=?", id)[0];
-  return { city: cityName(stored?.city), paused: stored?.paused === 1 };
+  // Older invitations and pause/resume saved the generic Taipei alias.
+  const city = cityName(stored?.city);
+  return { city: city === "台北" ? district : city, paused: stored?.paused === 1 };
+}
+export function setPaused(db, id, paused) {
+  db(
+    "INSERT INTO preferences VALUES(?, '', ?) ON CONFLICT(id) DO UPDATE SET paused=excluded.paused",
+    id,
+    paused ? 1 : 0,
+  );
 }
 export function savePref(db, id, city, paused) {
   if (!city && !paused) {

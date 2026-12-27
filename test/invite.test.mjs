@@ -26,7 +26,7 @@ const options = {
   PUSH_MODE: "daily",
   PAIR_AT_SETUP: "on",
 };
-async function fixture() {
+async function fixture(settings = env) {
   const conn = new DatabaseSync(":memory:");
   const db = (s, ...args) => conn.prepare(s).all(...args);
   tables(db);
@@ -80,7 +80,7 @@ async function fixture() {
         replyToken: "reply",
         message: { type: "text", text },
       },
-      env,
+      settings,
       db,
       fetch,
       when,
@@ -180,4 +180,34 @@ test("pausing while the forecast loads prevents delivery even after a tick start
   };
   await deliverMorning(db, env, { fetch: pause }, tomorrow);
   assert.equal(pushes.length, 0);
+});
+
+test("per-recipient districts apply on pairing, in chat and on delivery without changing a saved city", async () => {
+  const cfg = { ...env, OWNER_DISTRICT: "士林區", GUEST_DISTRICT: "南港區" };
+  const { db, say, replies, pushes, fetch } = await fixture(cfg);
+  const morning = new Date("2026-12-25T00:17:00Z");
+  await say(guest, "早報334455");
+  assert.match(replies.at(-1).messages[0].text, /南港區/);
+  await say(guest, "暫停早報");
+  await say(guest, "恢復早報");
+  await say(primary, "台北天氣", morning);
+  assert.match(replies.at(-1).messages[0].altText, /^台北・士林區/);
+  await say(guest, "台大天氣", morning);
+  assert.match(replies.at(-1).messages[0].altText, /^台北・大安區/);
+  await say(guest, "我的天氣", morning);
+  assert.match(replies.at(-1).messages[0].altText, /^台北・南港區/);
+
+  await deliverMorning(db, cfg, { fetch }, morning);
+  assert.deepEqual(pushes.map((m) => m.to), [primary, guest]);
+  assert.match(pushes[0].messages[0].altText, /^台北・士林區/);
+  assert.match(pushes[1].messages[0].altText, /^台北・南港區/);
+  assert.doesNotMatch(JSON.stringify(pushes[1]), /士林區|行憲|日曆|台大|紀念日/);
+
+  await say(guest, "天氣設為新竹", morning);
+  await say(guest, "更換城市", morning);
+  assert.match(replies.at(-1).messages[0].text, /現在看新竹/);
+  await say(guest, "清除地點", morning);
+  assert.match(replies.at(-1).messages[0].text, /南港區/);
+  await say(guest, "我的天氣", morning);
+  assert.match(replies.at(-1).messages[0].altText, /^台北・南港區/);
 });

@@ -8,15 +8,19 @@ import { lineApi, pushAllowance } from "./line-api.mjs";
 
 // Check the deployed Worker, not the Node runner's copy of fetch.
 export async function checkWeather(env, fetcher = fetch) {
-  const { card, source } = await weatherProbe(env.MORNING_ORIGIN, env.MORNING_KEY, fetcher);
-  if (
-    !["中央氣象署", "Open-Meteo"].includes(source) ||
-    card?.type !== "flex" ||
-    card.contents?.type !== "carousel"
-  )
-    throw Error("missing live weather card");
-  await lineApi(env, fetcher, "message/validate/push", { messages: [card] });
-  return source;
+  const main = await weatherProbe(env.MORNING_ORIGIN, env.MORNING_KEY, fetcher);
+  const previews = main.guest ? [main, main.guest] : [main];
+  const messages = previews.map(({ card, source }, i) => {
+    if (
+      !["中央氣象署", "Open-Meteo"].includes(source) ||
+      card?.type !== "flex" ||
+      card.contents?.type !== (i ? "bubble" : "carousel")
+    )
+      throw Error("missing live weather card");
+    return card;
+  });
+  await lineApi(env, fetcher, "message/validate/push", { messages });
+  return previews.map((p) => p.source).join(" / ");
 }
 
 // Operator-triggered validation only. No message is sent to a LINE user.

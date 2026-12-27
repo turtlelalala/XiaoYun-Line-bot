@@ -11,7 +11,7 @@
 | 查公開資料 | 查一下 賓士貓、查一下 最新天文新聞 |
 | 控制聊天與推播 | 功能、忘掉剛才、暫停早報、恢復早報 |
 
-指名地點只查一次，十五分鐘內可接著問同一個地方。傳 LINE 位置會先顯示附近預報點，再由你確認。只存選定的地名，不存座標、地址或追蹤行蹤。語音也能查。涉及改設定、清記憶、搜尋的語音要求，需點按確認才生效。
+直接傳「我的天氣」就看自己的預報點。指名別區只查一次，十五分鐘內可接著問同一個地方。「天氣設為大安區」同時改自己的早報和查詢地點。「清除地點」回到自己的預設區，另一人的設定不受影響。傳 LINE 位置會先顯示附近預報點，再由你確認。只存選定的地名，不存座標、地址或追蹤行蹤。語音也能查。涉及改設定、清記憶、搜尋的語音要求，需點按確認才生效。
 
 ## 跟小雲說話
 
@@ -23,7 +23,7 @@
 
 第一張顯示預報地點、容易遇雨的時間、降雨機率變化及氣溫。主收件人向左滑能看日曆，第二人只收到自己的天氣。沒有全體廣播。日期和時間使用台北時區。
 
-- 台北預設信義區，支援 12 區。「台大天氣」取大安區。[中央氣象署鄉鎮預報](https://www.cwa.gov.tw/V8/C/W/Town/Town.html?TID=6300200)每三小時一段，問晚上七點時會顯示涵蓋七點的時段，卡片可點回預報或[雷達回波](https://www.cwa.gov.tw/V8/C/W/OBS_Radar.html)。早報只算當下起尚未結束的時段。
+- 支援台北 12 區。「台北天氣」優先使用自己選的台北行政區，其次用個人預設區，兩者都沒設定才用信義區。「台大天氣」取大安區。[中央氣象署鄉鎮預報](https://www.cwa.gov.tw/V8/C/W/Town/Town.html)每三小時一段，問晚上七點時會顯示涵蓋七點的時段，卡片可點回預報或[雷達回波](https://www.cwa.gov.tw/V8/C/W/OBS_Radar.html)。早報只算當下起尚未結束的時段。
 - 氣象署公開表格過期、缺漏或改版時，以及其他城市，使用 [Open-Meteo](https://open-meteo.com/en/docs) 的逐時預報。每個整點的降水機率對應前一小時。圖表取每三小時的最高值，標題按逐時計算。兩個來源各自計算，不混用。Open-Meteo 免費服務限非商業用途。
 - 以 60% 以上的連續時段為主，未達時才標示 30% 以上的可能時段。這是卡片的篩選規則。機率無法推知整段都在下雨、雨量或確切停雨時間。分時資料不足時只列全日數字。主動查詢遇到斷線時會附預報連結。
 - 早報會重試到 08:37。如果仍拿不到預報，主收件人會收到日曆、預報連結和「再查天氣」按鈕。只訂天氣的人略過該次推播。
@@ -50,11 +50,13 @@
 
 ## 部署和驗證
 
+在 Worker 的 Secrets 分別設定 `OWNER_DISTRICT` 和 `GUEST_DISTRICT`，填入支援的台北行政區全名（含「區」）。日常查詢、定時早報和備援查詢共用這份設定。預設區不會新增收件人，邀請配對成功後才啟用第二人的天氣。重新指定收件人時，請一併更新該位置的預設區。
+
 1. Node 24 執行 `npm test`。Render 相容層使用 Python 3.12，安裝 requirements.txt 後執行 `python -m unittest discover -s test`。本機測試使用模擬服務。
 2. 在 Workers Free 設定 LINE_CHANNEL_SECRET、LINE_CHANNEL_ACCESS_TOKEN。雙人模式另需 MORNING_KEY 和 DELIVERY_SEAL，後者用獨立的 32 個隨機位元組經 Base64 編碼。CAT_BIRTHDAY、KNOWN_DATE、MY_HOLIDAYS 為選填。所有個人設定放 Secrets。CAT_BIRTHDAY 用 YYYY-MM-DD，未填時不估生日。模型只會看到算好的年齡。
 3. 用 Wrangler 部署 [wrangler.toml](wrangler.toml)，保留既有變數。AUDIO_BASE_URL 為自己的 HTTPS 根網址，CHAT_ROSTER 設為 on 可限制在完成核對的名單。單人模式可另限 YOUR_LINE_USER_ID。將 LINE webhook 指到 /callback，驗證空事件。
 4. 在[早報備援庫](https://github.com/turtlelalala/XiaoYun-Line-bot-Pusher)設定名單並執行手動驗證。Worker 每天 08:17 投遞，08:29 與 08:37 重試未成功者。GitHub 預定 08:27 備援已登記直接 ID 者，可能延遲，中午起跳過。各次共用日期與角色的重試識別碼。更新共用程式後，同步調整三個相關庫 workflow 的固定版本。
-5. 每次部署後在備援庫選 `weather`，透過簽章讓正式 Worker 抓取當日台北預報、產生早報，再交由 LINE 驗證格式，無須指定收件人。只有日曆或錯誤文字就會失敗。Node 測試另模擬 [Workers 對 fetch 的呼叫限制](https://developers.cloudflare.com/workers/observability/errors/#illegal-invocation-errors)。
+5. 每次部署後在備援庫選 `weather`。正式 Worker 用預設區產生當日早報，若有設定第二人的區域，會一併驗證純天氣卡。LINE 只驗證格式。這項檢查不讀名單或聊天室偏好、不送訊息，公開紀錄只顯示預報來源。任一預報缺失就會失敗。
 6. 如需切回 Render，使用 `gunicorn app:app`，先重驗 webhook。免費主機閒置會休眠，暫存 SQLite 重啟即失去狀態。切換入口前另行處理名單和推播，兩個平台不共用儲存空間。
 
 ## 隱私與用量

@@ -1,5 +1,5 @@
 import { seal, unseal } from "./vault.mjs";
-import { cityKey, inviteKey, loadPref } from "./preferences.mjs";
+import { cityKey, defaultDistrict, inviteKey, loadPref } from "./preferences.mjs";
 import { morningBatch } from "./delivery.mjs";
 import { validUid, profile } from "./line-api.mjs";
 import { dateInTaipei } from "./calendar.mjs";
@@ -103,13 +103,14 @@ export async function deliverMorning(db, env, io = { fetch }, now = new Date()) 
   for (const row of db("SELECT * FROM delivery WHERE sealed IS NOT NULL ORDER BY slot DESC")) {
     try {
       if (row.sent === date || row.mode === "off" || (row.slot === "guest" && row.mode !== "daily")) continue;
-      const pref = loadPref(db, row.tag);
+      const district = defaultDistrict(env, row.slot);
+      const pref = loadPref(db, row.tag, district);
       if (pref.paused) continue;
       const uid = await unseal(env.DELIVERY_SEAL, row.tag, row.sealed);
       if ((await cityKey(env.MORNING_KEY, uid)) !== row.tag) throw Error("recipient mismatch");
       const result = await send({ ...row, uid, city: pref.city }, () => {
         const check = slotFor(db, row.tag);
-        const current = loadPref(db, row.tag);
+        const current = loadPref(db, row.tag, district);
         return (
           check?.ready &&
           check.slot === row.slot &&

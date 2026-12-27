@@ -20,6 +20,8 @@ test("signed webhook from invitation to threaded replies, non-delivery readback 
     LINE_CHANNEL_ACCESS_TOKEN: "fake",
     DELIVERY_SEAL: btoa("a".repeat(32)),
     CHAT_ROSTER: "on",
+    OWNER_DISTRICT: "大同區",
+    GUEST_DISTRICT: "松山區",
   };
   const pusher = {
     MORNING_ORIGIN: "https://example.com",
@@ -83,15 +85,18 @@ test("signed webhook from invitation to threaded replies, non-delivery readback 
   assert.equal((await pref(owner)).ready, true);
   assert.equal((await pref(owner)).slot, "owner");
   assert.equal((await pref(guest)).slot, undefined);
+  assert.equal((await pref(guest)).city, "台北");
+  assert.equal((await pref(owner)).city, "大同區");
   assert.equal(await send(guest, "早報 122334", "forged", "wrong"), 401);
   assert.equal(await send(other, "白球", "skip"), 200);
   assert.equal(actual.length, 0);
   await send(guest, "早報 122334", "pair");
   await send(guest, "早報 122334", "pair");
+  assert.equal((await pref(guest)).city, "松山區");
   await send(guest, "天氣設為新竹", "city");
   await send(guest, "白球", "play");
   await send(owner, "球往左滾", "owner");
-  assert.equal((await pref(owner)).city, "台北");
+  assert.equal((await pref(owner)).city, "大同區");
   assert.equal((await pref(guest)).city, "新竹");
   assert.equal((await pref(guest)).slot, "guest");
   assert.equal((await pref(guest)).ready, true);
@@ -192,6 +197,13 @@ test("the signed weather probe exercises the live Inbox and cannot deliver or re
     const [weather, calendar] = body.messages[0].contents.contents;
     assert.match(JSON.stringify(weather), /brief\/dawn\/(rain|weather)\.png/);
     assert.match(JSON.stringify(calendar), /brief\/dawn\/diary\.png/);
+    if (env.GUEST_DISTRICT) {
+      const [main, other] = body.messages;
+      assert.match(main.altText, /^台北・內湖區/);
+      assert.equal(other.contents.type, "bubble");
+      assert.match(other.altText, /^台北・萬華區/);
+      assert.doesNotMatch(JSON.stringify(other), /內湖區|日曆|diary|台大/);
+    }
     return Response.json({});
   });
   await assert.rejects(checkWeather({ ...env, MORNING_KEY: "invalid" }));
@@ -201,4 +213,9 @@ test("the signed weather probe exercises the live Inbox and cannot deliver or re
   available = false;
   await assert.rejects(checkWeather(env));
   assert.equal(calls.length, 5);
+  available = true;
+  env.OWNER_DISTRICT = "內湖區";
+  env.GUEST_DISTRICT = "萬華區";
+  assert.equal(await checkWeather(env), "Open-Meteo / Open-Meteo");
+  assert.equal(calls.length, 10);
 });

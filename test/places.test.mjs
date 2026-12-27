@@ -19,6 +19,18 @@ const fixture = () => {
   tables(sql);
   return sql;
 };
+test("an old Taipei alias follows the private district, a named district stays explicit", () => {
+  const db = fixture();
+  savePref(db, "alias", "台北", false);
+  savePref(db, "district", "信義區", false);
+  assert.equal(loadPref(db, "alias", "萬華區").city, "萬華區");
+  assert.equal(loadPref(db, "district", "萬華區").city, "信義區");
+  assert.equal(nearest(25.033, 121.5654), "信義區");
+  const io = { district: "萬華區", city: "新竹" };
+  assert.equal(weatherRequest({}, "台北要帶傘嗎", io).city, "萬華區");
+  assert.equal(weatherRequest({}, "台北市信義區天氣", io).city, "信義區");
+  assert.equal(weatherRequest({}, "我的天氣", io).city, "新竹");
+});
 test("a location offers nearest city without transmitting, saving or echoing raw coordinates", async () => {
   assert.equal(nearest(25.019, 121.54), "大安區");
   assert.equal(nearest(-100, 100), "");
