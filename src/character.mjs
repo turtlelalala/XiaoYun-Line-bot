@@ -1,3 +1,4 @@
+import { filler } from "./offline.mjs";
 import { birthday } from "./calendar.mjs";
 import { quick, text } from "./messages.mjs";
 
@@ -70,46 +71,23 @@ export function visibleText(value, previous = "") {
 
 export function remember(state, t, answer, until, source) {
   const pair = [t.slice(0, 320), answer.slice(0, 320)];
-  if (until) pair.push(until);
+  if (until || source) pair.push(until || null);
   if (source) pair.push(source);
   state.turns = [...(state.turns || []), pair].slice(-8);
 }
 
-export function history(state) {
-  return (state.turns || []).slice(-8).flatMap(([q, a]) => [
-    { role: "user", content: q.slice(0, 240) },
-    { role: "assistant", content: a.slice(0, 220) },
-  ]);
+export function history(state, only) {
+  return (state.turns || [])
+    .slice(-8)
+    .filter(([, a, , source]) => (!only || only === source) && source !== "notice" && !filler(a))
+    .flatMap(([q, a]) => [
+      { role: "user", content: q.slice(0, 240) },
+      { role: "assistant", content: a.slice(0, 220) },
+    ]);
 }
 
 export function say(t, answer) {
   const message = text(answer);
   if (/^陪我一下[。！!]*$/.test(t)) return quick(message, [["靠近一點"], ["聽呼嚕", "呼嚕"]]);
   return message;
-}
-
-// Keep a small, independent vocabulary for network failures and the free quota limit.
-const replies = [
-  [/^(?:小[雲昀]|阿雲)[。！!？?～]*$/, ["嗯？", "怎麼啦", "有啊，我在。"]],
-  [
-    /^(?:我)?(?:到家|回來)[啦了囉！!。～]*$/,
-    ["回來了喔！", "（尾巴翹起來，跟著你往裡面走。）", "欸，你回來了。"],
-  ],
-  [/不要摸|不摸了|不想被摸/, ["好。", "（把下巴收回去。）"]],
-  [/不要走|別走|不想講話/, ["嗯，我在。", "好。"]],
-  [/陪我|靠近一點|累|難過|不開心|想哭|壓力|好煩/, ["好，我在。", "（挨著你趴下來。）", "我陪你躺一下。"]],
-  [/想我|喜歡我|愛我/, ["有啊。", "嗯。"]],
-  [/想你|喜歡你|愛你/, ["我也是。", "我剛剛也有想你。"]],
-  [/沒接到|沒撲到|沒抓到/, ["再一次。", "這次我蹲近一點。"]],
-  [/摸|抱/, ["（下巴慢慢抬高。）", "這邊。", "（整隻靠了過來。）"]],
-  [/晚安|睡覺/, ["好，晚安。", "（在你旁邊踩了兩下被子。）"]],
-  [/早安/, ["早。", "你醒了喔。"]],
-];
-export function fallback(t, state, hour) {
-  const choices =
-    replies.find(([pattern]) => pattern.test(t))?.[1] ||
-    (hour >= 22 || hour < 6
-      ? ["我有聽到。", "（眼睛還閉著，耳朵轉了過來。）"]
-      : ["嗯？", "（抬起頭來看你。）", "你繼續講。"]);
-  return choices[(state.count - 1) % choices.length];
 }

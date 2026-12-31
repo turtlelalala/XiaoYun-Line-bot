@@ -1,0 +1,69 @@
+import { quick, text } from "./messages.mjs";
+
+const key = (s) => s.normalize("NFKC").replace(/[\p{P}\s～~]/gu, "");
+const listening =
+  /^(?:嗯|好)?(?:我(?:有)?(?:在聽|聽到|聽著)(?:了)?(?:你?繼續[講說])?|你?繼續[講說])[喔啊吧呀]*$/;
+
+export function filler(s) {
+  const line = key(s);
+  return listening.test(line) || line === "眼睛還閉著耳朵轉了過來" || line === "抬起頭來看你";
+}
+
+export function stuck(t, answer, turns = []) {
+  if (!answer) return true;
+  const line = key(answer);
+  const recent = turns.slice(-4);
+  if (recent.some(([, a]) => key(a) === line)) return true;
+  // Acknowledging an invitation to listen is fine once. It can't answer a question.
+  return filler(answer) && (recent.some(([, a]) => filler(a)) || !/想跟你[說講]|聽我[說講]|你在聽/.test(t));
+}
+
+const stop =
+  /(?:(?<!要)不要|別|(?<!想)不想|不可以|不准|不能|不給|沒有要).{0,4}(?:摸|抱|親)|不[摸抱親]了|放開我|^(?:先|還是)?不要(?:了|啦|喔)?$/;
+const kiss = /親親|親(?:你|我|小[雲昀]|一[口下個]|好|嗎|嘛)|[要能給]親|啾咪|[😘💋]/u;
+const praise = /可愛|好乖|好聰明|(?:好|[那這]麼)寶[寶貝]/;
+const again =
+  /^(?:那|到底|所以)?(?:要不要|要嗎|好不好|可以嗎|真的嗎|要|再一次|再一[次口下個])[啊呀嘛嗎啦呢喔哦]*$/;
+const replies = [
+  [stop, ["好，停了。", "好，我不動。"]],
+  [/^(?:小[雲昀]|阿雲)$/, ["嗯？", "怎麼啦", "我在這。"]],
+  [/^(?:我)?(?:到家|回來)[啦了囉]*$/, ["回來了喔！", "（尾巴翹起來，跟著你往裡面走。）"]],
+  [/不要走|別走|不想講話/, ["嗯，我在。", "好。"]],
+  [/陪我|靠近一點|累|難過|不開心|想哭|壓力|好煩/, ["好，我在。", "（挨著你趴下來。）", "我陪你躺一下。"]],
+  [kiss, ["好呀，親這邊。", "要啊。（把額頭往你那邊送。）", "要啦，鼻子都湊過去了。", "那我也親你一下。"]],
+  [/抱(?!歉|怨|負)/, ["要抱。", "（兩隻前腳搭上你的肩膀。）", "你抱著，我要睡了。"]],
+  [/摸/, ["下巴這邊。", "（把你的手頂回頭上。）", "再摸一下。"]],
+  [/想我|喜歡我|愛我/, ["有啊。", "嗯，很喜歡。"]],
+  [/想你|喜歡你|愛你/, ["我也是。", "我剛剛也有想你。"]],
+  [praise, ["（腦袋往你手底下鑽。）", "再說一次。", "我還想聽。"]],
+  [/沒接到|沒撲到|沒抓到/, ["再一次。", "這次我蹲近一點。"]],
+  [/晚安|睡覺/, ["好，晚安。", "（在你旁邊踩了兩下被子。）"]],
+  [/早安/, ["早。", "你醒了喔。"]],
+];
+
+// Resolve a short follow-up only against the immediately preceding exchange.
+export function localAnswer(t, turns = []) {
+  const [last = "", reply = ""] = turns.at(-1) || [];
+  const line = key(t);
+  let topic = line;
+  if (again.test(line) && !stop.test(last)) {
+    if (kiss.test(last) || /親這邊|額頭往你/.test(reply)) topic = "親親";
+    else if (/抱|摸/.test(last)) topic = last;
+  }
+  const choices =
+    replies.find(([pattern]) => pattern.test(topic))?.[1] ||
+    (/^(?:對|是|好|嗯)[啊呀啦喔哦]*$/.test(line) && praise.test(last) ? ["那你再摸一下。"] : []);
+  return choices.find((s) => !turns.some(([, a]) => key(a) === key(s)));
+}
+
+export function unavailable(limit, repeated) {
+  const message =
+    limit === "daily"
+      ? "今天的免費聊天額度用完了。台灣時間早上 8 點後會再試。"
+      : limit === "chat"
+        ? "今天這裡的聊天次數用完了，過午夜就能再試。"
+        : repeated
+          ? "我剛才一直在重複，沒接上你那句。"
+          : "剛剛沒接上，晚一點再試試。";
+  return quick(text(message), [["陪我一下"], ["聽呼嚕", "呼嚕"], ["玩球"]]);
+}

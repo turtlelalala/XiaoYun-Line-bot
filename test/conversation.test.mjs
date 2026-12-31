@@ -16,9 +16,9 @@ function chat(ai, state = {}) {
 }
 
 test("a question about an object is not a menu tap", async () => {
-  const say = chat(() => "這邊還沒破啊。");
+  const say = chat((messages) => "聽見你說" + messages.at(-1).content);
   for (const t of ["紙箱都破了，你還要睡？", "點心怎麼沒了", "我回來了", "小雲", "摸摸", "陪我一下"])
-    assert.equal((await say(t)).text, "這邊還沒破啊。");
+    assert.equal((await say(t)).text, "聽見你說" + t);
 });
 
 test("dialogue sees the actual preceding play, including the result", async () => {

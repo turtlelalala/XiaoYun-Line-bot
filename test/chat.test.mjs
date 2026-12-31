@@ -1,0 +1,145 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { respond } from "../src/respond.mjs";
+import { handle, tables } from "../src/line.mjs";
+
+function conversation(run, hour = 2, state = {}) {
+  const env = { FREE_AI: "on", AI: { run } };
+  const now = new Date(Date.UTC(2027, 0, 1, hour - 8));
+  return async (text) => {
+    const [message] = await respond({ type: "message", message: { type: "text", text } }, state, env, {
+      now,
+    });
+    return message.text || message.altText;
+  };
+}
+
+test("offline, empty, and stuck models still answer affectionate follow-ups by day or night", async () => {
+  for (const hour of [2, 14]) {
+    for (const run of [
+      async () => null,
+      async () => {
+        throw Error("unavailable");
+      },
+      async () => ({ response: "我在聽，你繼續說。" }),
+      async () => ({ choices: [{ finish_reason: "length", message: { content: "不完整" } }] }),
+    ]) {
+      const say = conversation(run, hour);
+      const answers = [];
+      for (const t of ["好喜歡你喔", "你怎麼這麼可愛", "對啊", "可以親一下嗎？", "要不要親親", "要不要啦？"])
+        answers.push(await say(t));
+      assert.equal(new Set(answers).size, answers.length);
+      assert.doesNotMatch(answers.join(""), /繼續[說講]|我有聽到|耳朵轉|不完整/);
+      for (const a of answers.slice(-3)) assert.match(a, /親|好呀|要啊|要啦|額頭|鼻子/);
+    }
+  }
+});
+
+test("honor a change of mind and don't carry a previous invitation across unrelated topics", async () => {
+  const say = conversation(async () => null);
+  await say("抱抱好嗎");
+  assert.doesNotMatch(await say("先不要抱也不要親了"), /過來|再親|再抱|要啦|靠過去/);
+  await say("去睡覺");
+  assert.doesNotMatch(await say("要不要呢？"), /親|抱抱/);
+});
+
+test("reject alternating model filler and omit legacy filler when inference recovers", async () => {
+  const state = {
+    turns: [
+      ["嗨", "我有聽到。"],
+      ["在嗎", "（眼睛還閉著，耳朵轉了過來。）"],
+    ],
+  };
+  let request;
+  const queue = ["我有聽到！", "我在聽，你繼續說。", "嗯，我在聽。", "我有一點想吃魚。"];
+  const say = conversation(
+    async (_, body) => {
+      request = body;
+      return { response: queue.shift() };
+    },
+    12,
+    state,
+  );
+  assert.match(await say("來親一個"), /親|額頭|鼻子/);
+  assert.doesNotMatch(await say("要不要親一下？"), /我在聽/);
+  assert.doesNotMatch(await say("那抱抱呢"), /我在聽/);
+  assert.equal(await say("你想吃什麼"), "我有一點想吃魚。");
+  assert.doesNotMatch(JSON.stringify(request.messages), /耳朵轉|我有聽到|你繼續說/);
+});
+
+function inbox(run) {
+  const conn = new DatabaseSync(":memory:");
+  const db = (q, ...args) => conn.prepare(q).all(...args);
+  tables(db);
+  const env = { LINE_CHANNEL_ACCESS_TOKEN: "test", LINE_CHANNEL_SECRET: "test", FREE_AI: "on", AI: { run } };
+  let seq = 0,
+    result;
+  const fetcher = async (url, req) => {
+    assert.equal(url, "https://api.line.me/v2/bot/message/reply");
+    result = JSON.parse(req.body).messages[0];
+    return new Response("{}");
+  };
+  const send = async (text, stamp = "2027-01-01T07:59:20+08:00", userId = "A") => {
+    const e = {
+      type: "message",
+      webhookEventId: String(++seq),
+      source: { type: "user", userId },
+      replyToken: "test",
+      message: { type: "text", text },
+    };
+    assert.equal(await handle(e, env, db, fetcher, new Date(stamp)), "replied");
+    return result;
+  };
+  return { db, send };
+}
+
+test("daily exhaustion is shared, never copied into chat, and retried at 08:00 Taipei", async () => {
+  let calls = 0,
+    context;
+  const { send, db } = inbox(async (_, data) => {
+    if (++calls === 1)
+      throw Error(
+        "AiError: 4006: you have used up your daily free allocation of 10,000 neurons [provider details]",
+      );
+    context = data.messages;
+    return { response: "我們剛才聊到紙袋。" };
+  });
+  const notice = await send("紙袋為什麼會響");
+  assert.match(notice.text, /額度.*8/);
+  assert.doesNotMatch(JSON.stringify(db("SELECT * FROM sessions")), /provider details/);
+  assert.match((await send("想不想親一下")).text, /親|好呀|要|額頭/);
+  assert.equal((await send("紙箱", undefined, "B")).type, "flex");
+  assert.match((await send("還能聊嗎", undefined, "B")).text, /額度/);
+  assert.equal(calls, 1);
+  assert.equal((await send("前面聊到哪了", "2027-01-01T08:00:01+08:00")).text, "我們剛才聊到紙袋。");
+  assert.equal(calls, 2);
+  assert.doesNotMatch(JSON.stringify(context), /額度|provider details|4006/);
+});
+
+test("ordinary 429 is transient and a menu tap never counts toward AI use", async () => {
+  let n = 0;
+  const { send, db } = inbox(async () => {
+    if (++n === 1) throw Error("429 too many requests");
+    return { response: "窗台那邊有隻鳥。" };
+  });
+  await send("功能");
+  await send("玩球");
+  assert.equal(db("SELECT * FROM meter WHERE id LIKE 'daily:%'").length, 0);
+  await send("外面有誰");
+  assert.equal((await send("外面有誰")).text, "窗台那邊有隻鳥。");
+  assert.equal(n, 2);
+});
+
+test("inference stops at the per-chat limit and starts again at Taipei midnight", async () => {
+  let count = 0;
+  const { send, db } = inbox(async () => ({ response: "回覆第" + ++count + "次。" }));
+  const before = "2027-01-01T23:59:00+08:00";
+  await send("外面有誰呢", before);
+  db("UPDATE meter SET amount=179 WHERE id LIKE 'daily:%'");
+  await send("玩球", before);
+  assert.equal((await send("你喜歡球嗎", before)).text, "回覆第2次。");
+  assert.match((await send("剛才在做什麼", before)).text, /午夜/);
+  assert.equal((await send("你在做什麼", before, "B")).text, "回覆第3次。");
+  assert.equal((await send("剛才在做什麼", "2027-01-02T00:00:01+08:00")).text, "回覆第4次。");
+});

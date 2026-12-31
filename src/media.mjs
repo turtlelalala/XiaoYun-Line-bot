@@ -1,6 +1,6 @@
 import { vocabulary } from "./speech.mjs";
 import { dateInTaipei } from "./calendar.mjs";
-import { asksToRead, generate, runAI, hasGrant, wantsSearch } from "./voice.mjs";
+import { asksToRead, generate, runAI, wantsSearch } from "./voice.mjs";
 import { text } from "./messages.mjs";
 import { seal, unseal } from "./vault.mjs";
 import { remember } from "./character.mjs";
@@ -69,6 +69,8 @@ export async function mediaReply(msg, t, state, env, io) {
   if (followUp && !state.photo) return [text("把那張照片傳給我看一下？")];
   if (msg.type === "image" || followUp) {
     const answer = await io.see?.(msg, t);
+    if (io.limit === "daily") return [text("看圖的免費額度用完了，台灣時間早上 8 點後可以再傳。")];
+    if (io.limit === "chat") return [text("今天看圖和聊天的次數用完了，過午夜可以再傳。")];
     return [text(answer || "剛才那張我沒看清楚。再傳一次給我？")];
   }
   return null;
@@ -142,7 +144,7 @@ export function media(env, io, state, chatKey) {
     const deadline = Date.now() + 24000;
     // Keep an unreadable marker so a follow-up doesn't fall through to text-only generation.
     if (fresh) state.photo = { until: now + 5 * 60000 };
-    if ((!freeAI && !hasGrant(env)) || (!fresh && !state.photo.ref)) return "";
+    if (!freeAI || (!fresh && !state.photo.ref)) return "";
     const context = "photo:" + chatKey + ":" + state.photo.until;
     try {
       const id = fresh ? msg.id : await unseal(env.DELIVERY_SEAL, context, state.photo.ref);

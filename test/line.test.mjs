@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { charge, handle, tables, prune } from "../src/line.mjs";
+import { handle, tables, prune } from "../src/line.mjs";
+import { charge } from "../src/limits.mjs";
 import worker from "../src/worker.mjs";
 import { respond } from "../src/respond.mjs";
 import { sounds } from "../src/media.mjs";
-import { apiInput, generate, queryOnly, publicSearch } from "../src/voice.mjs";
+import { generate, queryOnly, publicSearch } from "../src/voice.mjs";
 
 const instant = new Date("2026-12-19T13:23Z");
 const env = {
@@ -113,7 +114,7 @@ test("no paid calls by default, credentials or expired window alone insufficient
   for (const config of [
     {},
     { OPENAI_API_KEY: "mock" },
-    { OPENAI_API_KEY: "mock", OPENAI_MODE: "grants", OPENAI_GRANT_UNTIL: "2001-12-31" },
+    { OPENAI_API_KEY: "mock", OPENAI_MODE: "text-backup", OPENAI_GRANT_UNTIL: "2001-12-31" },
   ]) {
     let calls = 0;
     await respond(event("你好"), {}, config, { fetch: () => calls++, reserve: () => calls++, now: instant });
@@ -128,7 +129,12 @@ test("no paid calls by default, credentials or expired window alone insufficient
 test("an active grant is owner-only, capped and put on cooldown after 429", async () => {
   const db = database(),
     requests = [];
-  const cfg = { ...env, OPENAI_MODE: "grants", OPENAI_API_KEY: "mock", OPENAI_GRANT_UNTIL: "2099-01-01" };
+  const cfg = {
+    ...env,
+    OPENAI_MODE: "text-backup",
+    OPENAI_API_KEY: "mock",
+    OPENAI_GRANT_UNTIL: "2099-01-01",
+  };
   const fetch = async (u) => {
     requests.push(u);
     return u.includes("openai") ? new Response("", { status: 429 }) : new Response("{}");
@@ -145,30 +151,17 @@ test("an active grant is owner-only, capped and put on cooldown after 429", asyn
 });
 test("explicit web queries omit history, demand references and prevent obvious identifiers", async () => {
   const state = { turns: [["mysecret", "ans"]] };
-  const req = apiInput("足球賽程", state, "2026-12-19", 20, true);
-  assert.equal(req.store, false);
-  assert.equal(req.tools[0].type, "web_search");
-  assert.doesNotMatch(JSON.stringify(req), /mysecret/);
   for (const pattern of ["查一下 123456789", "幫我查 學號", "查詢 a@example.invalid"])
     assert.equal(queryOnly(pattern), "");
   const io = {
-    reserve: () => true,
-    fetch: async () =>
-      Response.json({
-        status: "completed",
-        output: [
-          {
-            type: "message",
-            content: [
-              {
-                type: "output_text",
-                text: "賽程",
-                annotations: [{ type: "url_citation", url: "https://example.com/matches" }],
-              },
-            ],
-          },
-        ],
-      }),
+    reserve: () => assert.fail("search must never spend the grant"),
+    fetch: async (url) => {
+      assert.equal(new URL(url).hostname, "news.google.com");
+      assert.doesNotMatch(String(url), /mysecret/);
+      return new Response(
+        "<item><title>測試</title><link>https://news.google.com/items/1</link><pubDate>2026-12-12</pubDate></item>",
+      );
+    },
   };
   assert.match(
     await generate({
@@ -178,9 +171,9 @@ test("explicit web queries omit history, demand references and prevent obvious i
       hour: 9,
       search: true,
       io,
-      env: { OPENAI_MODE: "grants", OPENAI_API_KEY: "mock", OPENAI_GRANT_UNTIL: "2099-01-01" },
+      env: { OPENAI_MODE: "text-backup", OPENAI_API_KEY: "mock", OPENAI_GRANT_UNTIL: "2099-01-01" },
     }),
-    /https:\/\/example.com/,
+    /https:\/\/news\.google\.com/,
   );
   assert.match(
     await publicSearch("最新消息", {

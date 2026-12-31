@@ -42,7 +42,8 @@
 | 查天氣、校曆、早報內容、版面 | [weather](src/weather.mjs)、[calendar](src/calendar.mjs)、[digest](src/digest.mjs)、[brief](src/brief.mjs) |
 | 性格、對話、遊戲 | [character](src/character.mjs)、[respond](src/respond.mjs)、[cat](src/cat.mjs) |
 | 模型與搜尋、語音與圖片 | [voice](src/voice.mjs)、[speech](src/speech.mjs)、[media](src/media.mjs) |
-| 收件、去重、用量、發送 | [worker](src/worker.mjs)、[line](src/line.mjs)、[line-api](src/line-api.mjs)、[delivery](src/delivery.mjs) |
+| 用量、文字備援、重複回覆 | [limits](src/limits.mjs)、[backup](src/backup.mjs)、[offline](src/offline.mjs) |
+| 收件、去重、發送 | [worker](src/worker.mjs)、[line](src/line.mjs)、[line-api](src/line-api.mjs)、[delivery](src/delivery.mjs) |
 | 名單、偏好與密鑰處理 | [schedule](src/schedule.mjs)、[preferences](src/preferences.mjs)、[vault](src/vault.mjs) |
 
 ## 早報版面
@@ -70,5 +71,12 @@
 - 每個聊天室各留最近八輪短文字，含短期遊戲內容。閒置 24 小時後清理，收回訊息、封鎖或傳「忘掉剛才」可清除對話與遊戲。地點和訂閱偏好分開存放。照片、音檔不寫入資料庫。搜尋僅傳查詢詞，請勿輸入個資。免費搜尋使用 Google News RSS 或維基百科。
 - Workers AI 看圖時只收照片和需要查證的問題，不附聊天紀錄。一般分享照片時，再用畫面重點、當次訊息與同一聊天室最近兩輪對話接話，不附圖片。這比一般聊天多用一次模型額度，回覆也可能較慢。明確要求讀字或數字時會直接回覆辨識結果，避免轉述時改字。
 - 追問照片需設定 DELIVERY_SEAL。加密的 LINE 訊息代號和照片問答五分鐘後失效，換圖會清掉上一張的問答。照片、模型內部的畫面摘要都不寫入資料庫。
-- FREE_AI 設為 on 時，聊天和看圖由 Workers AI 的 [Qwen 3.8 27B](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/) 使用 low 推理，語音用 Whisper。相關內容會交給模型服務。遇到逾時或[免費額度](https://developers.cloudflare.com/workers-ai/platform/pricing/)用完時，聊天改用本地短回覆，遊戲、校曆與天氣各自運作。一般回覆只用 reply token，失敗不轉成推播。
-- OpenAI Responses API 預設關閉。只有確認有補助且不會自動扣款的獨立單人環境才考慮使用。需 YOUR_LINE_USER_ID、OPENAI_API_KEY、OPENAI_MODE 設為 grants 及含時區的 OPENAI_GRANT_UNTIL。預扣估值無法替代帳戶實際計費控制。
+- `FREE_AI=on` 時優先使用 Workers AI 的 [Qwen 3.8 27B](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/) 聊天和看圖，語音用 Whisper。一般對話最多帶最近四輪。每人每天最多 180 則用到 Workers AI 的訊息，台灣時間午夜重算。選單、遊戲、校曆與天氣不計入。收到明確的[每日免費額度](https://developers.cloudflare.com/workers-ai/platform/pricing/)耗盡訊號時，等台灣時間早上 8 點重置再試。一般忙線不會鎖到隔天。
+- 回覆前會比對最近四輪，略過重複的回答和空泛的接話。模型無法使用時，小雲可以接續簡單的招呼和互動。接不上就說明原因，同一則額度提醒兩分鐘內不連發。回覆失敗不轉成推播。
+
+### 選用文字備援
+
+預設關閉。只有主收件人一對一的文字聊天在免費模型失敗或重複時，才會嘗試一次 [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) low。Responses API 設為 `store: false`，僅送角色設定、當句和至多三輪明確標記的文字對話。第二人、語音、照片、搜尋和推播不使用此金鑰。
+
+1. 確認 [API 補助](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions)、到期日和帳戶扣款設定。只在 Worker Secrets 設 `OPENAI_API_KEY`、`OPENAI_MODE=text-backup` 和帶時區的 `OPENAI_GRANT_UNTIL`。使用有期限及支出上限的專用 Responses 金鑰。名單比對 owner，單人模式比對 `YOUR_LINE_USER_ID`。Render 的暫存資料庫不適合控管額度，該入口不載入金鑰。
+2. 每次請求先計一次，逾時也計。台北每曆日最多 24 次，同一補助期間最多 480 次。請求不超過 7,000 bytes，輸出最多 384 tokens。依[標準單價](https://developers.openai.com/api/docs/pricing/)每次保守預留 US$0.002。清除聊天不會重置用量。遇到授權或額度錯誤會暫停六小時。到期自動停用，不自動展延。程式無法查詢補助餘額或阻止帳戶使用其他付款方式。

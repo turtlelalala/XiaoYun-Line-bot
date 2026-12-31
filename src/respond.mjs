@@ -3,9 +3,11 @@ import { weatherReply } from "./weather.mjs";
 import { utterance, confirmSpoken, pauseRequest } from "./speech.mjs";
 import { quick, text } from "./messages.mjs";
 import { catReply, menu, help } from "./cat.mjs";
-import { fallback, introduction, remember, say } from "./character.mjs";
+import { introduction, remember, say } from "./character.mjs";
+import { localAnswer, stuck, unavailable } from "./offline.mjs";
 import { mediaReply } from "./media.mjs";
 import { generate, queryOnly, wantsSearch } from "./voice.mjs";
+import { backup } from "./backup.mjs";
 
 export async function respond(event, state, env, io) {
   const now = io.now || new Date(),
@@ -19,6 +21,8 @@ export async function respond(event, state, env, io) {
   const identity = introduction(t);
   if (identity) return [text(identity)];
   if (voice) {
+    if (io.limit === "daily") return [text("聽語音的免費額度用完了，早上 8 點後會恢復。可以先打字給我。")];
+    if (io.limit === "chat") return [text("今天聽語音和聊天的次數用完了，過午夜可以再傳。")];
     if (!t) return [text("這段沒聽清楚。可以打字給我嗎？")];
     const action = confirmSpoken(t);
     if (action) {
@@ -61,11 +65,22 @@ export async function respond(event, state, env, io) {
   const search = wantsSearch(t);
   const query = search ? queryOnly(t) : t;
   if (!query) return [text("給我幾個公開的關鍵字就好。帳號和電話不用貼。")];
-  const answer =
-    (await generate({ t: query, iso, hour, state, search, env, io })) || fallback(t, state, hour);
-  if (!search) {
-    remember(state, t, answer);
-    delete state.activity;
+  let generated = await generate({ t: query, iso, hour, state, search, env, io });
+  if (search) return [text(generated)];
+  if (msg.type === "text" && io.reserve && stuck(t, generated, state.turns)) {
+    generated = (await backup({ t, iso, hour, state, env, io })) || generated;
   }
+  const answer = stuck(t, generated, state.turns) ? localAnswer(t, state.turns) : generated;
+  delete state.activity;
+  if (!answer) {
+    const notice = unavailable(io.limit, !!generated);
+    // Keep trying each new turn, but do not echo the same outage into the chat.
+    if (state.noticeUntil > n && state.turns?.at(-1)?.[1] === notice.text) return [];
+    if (io.limit || env.FREE_AI === "on") state.noticeUntil = n + (io.limit ? 120000 : 30000);
+    remember(state, t, notice.text, null, "notice");
+    return [notice];
+  }
+  delete state.noticeUntil;
+  remember(state, t, answer, null, voice ? "audio" : "text");
   return [say(t, answer)];
 }

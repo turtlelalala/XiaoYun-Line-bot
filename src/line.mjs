@@ -1,3 +1,4 @@
+import { charge, prepareAI } from "./limits.mjs";
 import { sign } from "./vault.mjs";
 import { lineApi } from "./line-api.mjs";
 import { enrol, claimInvite, invitationCode, slotFor } from "./schedule.mjs";
@@ -33,18 +34,6 @@ export function tables(db) {
 }
 export function prune(db, now) {
   for (const name of ["sessions", "receipts", "meter"]) db("DELETE FROM " + name + " WHERE until_ms<=?", now);
-}
-export function charge(db, key, amount, cap, until) {
-  if (!Number.isSafeInteger(amount) || amount < 1 || amount > cap || !Number.isSafeInteger(cap)) return false;
-  return (
-    db(
-      "INSERT INTO meter VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET amount=amount+excluded.amount WHERE amount+excluded.amount<=? RETURNING amount",
-      key,
-      amount,
-      until,
-      cap,
-    ).length === 1
-  );
 }
 export async function handle(e, env, db, fetcher = fetch, now = new Date()) {
   if (!eligible(e, env)) return "ignored";
@@ -102,9 +91,6 @@ async function processEvent(e, env, db, fetcher, now, id) {
     if (state.turns) state.turns = state.turns.filter(([, , , source]) => source !== "photo");
     db("UPDATE sessions SET data=? WHERE id=?", JSON.stringify(state), id);
   }
-  // Only an explicitly configured owner may use grant-backed calls. Once a grant
-  // window is configured the cap can be reduced, never raised above $45 here.
-  const cap = Math.min(4500, Number(env.OPENAI_LIMIT_CENTS || 3000));
   const io = {
     city: pref.city,
     district,
@@ -118,39 +104,13 @@ async function processEvent(e, env, db, fetcher, now, id) {
     },
     fetch: fetcher,
     now,
-    reserve: async (amount) => {
-      if (
-        !env.YOUR_LINE_USER_ID ||
-        !Number.isInteger(cap) ||
-        !env.OPENAI_GRANT_UNTIL ||
-        db("SELECT id FROM meter WHERE id='cooldown'").length
-      )
-        return false;
-      return charge(
-        db,
-        "grant:" + env.OPENAI_GRANT_UNTIL,
-        Math.round(amount * 1e6),
-        cap * 10000,
-        Date.parse(env.OPENAI_GRANT_UNTIL),
-      );
-    },
-    settle: async (held, spent) => {
-      const adjustment = Math.ceil(spent * 1e6) - Math.round(held * 1e6);
-      db(
-        "UPDATE meter SET amount=MAX(0, amount+?) WHERE id=?",
-        adjustment,
-        "grant:" + env.OPENAI_GRANT_UNTIL,
-      );
-    },
-    cooldown: async () => db("INSERT OR REPLACE INTO meter VALUES('cooldown',1,?)", time + 6 * 3600000),
   };
-  const cfg = { ...env };
+  const owner = slot ? slot.slot === "owner" : env.YOUR_LINE_USER_ID === e.source.userId;
+  const cfg = prepareAI(env, io, db, id, owner && e.message?.type === "text");
   if (slot?.slot === "guest") {
     delete cfg.KNOWN_DATE;
     delete cfg.MY_HOLIDAYS;
-    delete cfg.OPENAI_API_KEY;
   }
-  if (!charge(db, "daily:" + today + ":" + id, 1, 180, time + 2 * 86400000)) cfg.FREE_AI = "off";
   media(cfg, io, state, id);
   let messages;
   try {
