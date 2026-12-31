@@ -99,6 +99,7 @@ async function processEvent(e, env, db, fetcher, now, id) {
   // A failed reply to a new image must not leave the preceding image available for questions.
   if (e.message?.type === "image" && state.photo) {
     delete state.photo;
+    if (state.turns) state.turns = state.turns.filter(([, , , source]) => source !== "photo");
     db("UPDATE sessions SET data=? WHERE id=?", JSON.stringify(state), id);
   }
   // Only an explicitly configured owner may use grant-backed calls. Once a grant

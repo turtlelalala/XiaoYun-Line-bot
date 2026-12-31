@@ -1,8 +1,9 @@
 import { vocabulary } from "./speech.mjs";
 import { dateInTaipei } from "./calendar.mjs";
-import { generate, runAI, hasGrant, wantsSearch } from "./voice.mjs";
+import { asksToRead, generate, runAI, hasGrant, wantsSearch } from "./voice.mjs";
 import { text } from "./messages.mjs";
 import { seal, unseal } from "./vault.mjs";
+import { remember } from "./character.mjs";
 import { choose } from "./cat.mjs";
 export const sounds = {
   greeting_trill: 1274,
@@ -56,7 +57,11 @@ export async function mediaReply(msg, t, state, env, io) {
       t,
     );
   const visual =
-    /照片|圖片|[這那]張|這是什麼|你覺得呢|看起來|看[清得見到]|好看|帥|漂亮|美[嗎不]|可愛|顏色|穿[的什]|寫[的什]|幾隻|數字|左邊|右邊|背景|[他她牠它]在(?:做|幹)/.test(
+    asksToRead(t) ||
+    /照片|圖片|[這那]張|這是什麼|你覺得呢|看起來|看[清得見到]|顏色|穿[的什]|標籤|插圖|圖案|左邊|右邊|背景|[他她牠它]在(?:做|幹)/.test(
+      t,
+    ) ||
+    /好不好看|帥不帥|美不美|漂不漂亮|可不可愛|(?:好看|漂亮|帥|美|可愛)[嗎嘛呢?？]|(?:哪一?|幾|另(?:外)?一)[個隻罐款包盒件杯顆種邊]|你選呢/.test(
       t,
     );
   const followUp =
@@ -133,6 +138,8 @@ export function media(env, io, state, chatKey) {
   if (state.photo?.until <= now) delete state.photo;
   io.see = async (msg, question) => {
     const fresh = msg.type === "image";
+    // Share the wait across LINE download, vision and chat, leaving time to deliver the reply.
+    const deadline = Date.now() + 24000;
     // Keep an unreadable marker so a follow-up doesn't fall through to text-only generation.
     if (fresh) state.photo = { until: now + 5 * 60000 };
     if ((!freeAI && !hasGrant(env)) || (!fresh && !state.photo.ref)) return "";
@@ -142,12 +149,13 @@ export function media(env, io, state, chatKey) {
       if (!fresh && msg.quotedMessageId && msg.quotedMessageId !== id) return "";
       const photo = await getMedia(id, "image", env, io.fetch);
       if (!photo) return "";
-      const t = fresh ? "你第一眼看到什麼？跟我說一個畫面裡的細節就好，不用描述你在看。" : question;
+      const t = fresh ? "" : question;
       const iso = dateInTaipei(io.now),
         hour = (io.now.getUTCHours() + 8) % 24;
-      const answer = await generate({ t, iso, hour, state, env, io, photo });
-      if (fresh && answer && chatKey && env.DELIVERY_SEAL)
-        state.photo.ref = await seal(env.DELIVERY_SEAL, context, id);
+      if (fresh && chatKey && env.DELIVERY_SEAL) state.photo.ref = await seal(env.DELIVERY_SEAL, context, id);
+      const answer = await generate({ t, iso, hour, state, env, io, photo, deadline });
+      if (!answer && state.photo.ref) return "剛才沒接上。再問我一次就好，不用再傳照片。";
+      if (answer) remember(state, t || "（傳了一張照片）", answer, state.photo.until, "photo");
       return answer.slice(0, 500);
     } catch {
       return "";

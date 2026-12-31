@@ -68,9 +68,10 @@ export function visibleText(value, previous = "") {
   return answer.slice(0, 2000);
 }
 
-export function remember(state, t, answer, until) {
+export function remember(state, t, answer, until, source) {
   const pair = [t.slice(0, 320), answer.slice(0, 320)];
   if (until) pair.push(until);
+  if (source) pair.push(source);
   state.turns = [...(state.turns || []), pair].slice(-8);
 }
 
