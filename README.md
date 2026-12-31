@@ -8,6 +8,7 @@
 | 變更預報點 | 更換城市、天氣設為大安區、清除地點 |
 | 查校曆與假日 | 期末考週、台大什麼時候放寒假、12/25 放假嗎 |
 | 跟小雲玩 | 玩球、小雲狀態、紙箱、餵小雲、陪我一下、呼嚕 |
+| 給小雲看照片 | 直接傳一張照片，再問「這件好看嗎？」或「右邊寫什麼？」 |
 | 查公開資料 | 查一下 賓士貓、查一下 最新天文新聞 |
 | 控制聊天與推播 | 功能、忘掉剛才、暫停早報、恢復早報 |
 
@@ -16,6 +17,8 @@
 ## 跟小雲說話
 
 牠慢熟，熟了會自己跑來鬧你。撲空了還想試，被誇會有點不好意思。你說累，牠也可以安靜待著。
+
+傳照片後，五分鐘內可以直接追問，也可以用 LINE 的「回覆」指向那張照片。小雲會重看原圖。只認同一個聊天室的最後一張，新圖讀不到也不會翻回上一張。超過時間就再傳一次。原圖超過 2.4 MB 或格式不支援時，會嘗試讀取 [LINE 預覽圖](https://developers.line.biz/en/reference/messaging-api/#get-message-content-preview)，小字可能看不清楚。
 
 「我回來了」「摸摸」和「陪我一下」會接著前面聊。只有點按或輸入完整的遊戲指令才會開卡片。「紙箱都破了，你還要睡？」是聊天。剛才玩的內容和結果可在十五分鐘內接著問，戰績保留到本次對話清除為止。舊的「白球」按鈕仍可用。
 
@@ -63,5 +66,6 @@
 
 - /callback 核對 LINE 簽章。/schedule 和 /morning 只接受限時簽章，手動驗證不能發報。名單以加密代號保存。邀請須由收到邀請且符合指定顯示名稱的帳號在 30 天內回覆。暫停或封鎖會撤下加密收件代號。
 - 每個聊天室各留最近八輪短文字，含短期遊戲內容。閒置 24 小時後清理，收回訊息、封鎖或傳「忘掉剛才」可清除對話與遊戲。地點和訂閱偏好分開存放。照片、音檔不寫入資料庫。搜尋僅傳查詢詞，請勿輸入個資。免費搜尋使用 Google News RSS 或維基百科。
-- FREE_AI 設為 on 時，聊天由 Workers AI 的 [Qwen 3.8 27B](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/) 使用 low 推理，照片用 Gemma 4，語音用 Whisper。相關內容會交給模型服務。遇到逾時或[免費額度](https://developers.cloudflare.com/workers-ai/platform/pricing/)用完時，聊天改用本地短回覆，遊戲、校曆與天氣各自運作。一般回覆只用 reply token，失敗不轉成推播。
+- 追問照片需設定 DELIVERY_SEAL。對話裡只暫存加密的 LINE 訊息代號和期限，五分鐘後失效，下次互動或清理對話時移除。看圖只交給模型該張圖和該次提問，不附聊天紀錄。看不到時會請你重傳。
+- FREE_AI 設為 on 時，聊天和看圖由 Workers AI 的 [Qwen 3.8 27B](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/) 使用 low 推理，語音用 Whisper。相關內容會交給模型服務。遇到逾時或[免費額度](https://developers.cloudflare.com/workers-ai/platform/pricing/)用完時，聊天改用本地短回覆，遊戲、校曆與天氣各自運作。一般回覆只用 reply token，失敗不轉成推播。
 - OpenAI Responses API 預設關閉。只有確認有補助且不會自動扣款的獨立單人環境才考慮使用。需 YOUR_LINE_USER_ID、OPENAI_API_KEY、OPENAI_MODE 設為 grants 及含時區的 OPENAI_GRANT_UNTIL。預扣估值無法替代帳戶實際計費控制。

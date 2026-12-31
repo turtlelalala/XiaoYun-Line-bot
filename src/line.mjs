@@ -96,6 +96,11 @@ async function processEvent(e, env, db, fetcher, now, id) {
   }
   const row = db("SELECT data FROM sessions WHERE id=?", id)[0];
   const state = row ? JSON.parse(row.data) : {};
+  // A failed reply to a new image must not leave the preceding image available for questions.
+  if (e.message?.type === "image" && state.photo) {
+    delete state.photo;
+    db("UPDATE sessions SET data=? WHERE id=?", JSON.stringify(state), id);
+  }
   // Only an explicitly configured owner may use grant-backed calls. Once a grant
   // window is configured the cap can be reduced, never raised above $45 here.
   const cap = Math.min(4500, Number(env.OPENAI_LIMIT_CENTS || 3000));
@@ -145,7 +150,7 @@ async function processEvent(e, env, db, fetcher, now, id) {
     delete cfg.OPENAI_API_KEY;
   }
   if (!charge(db, "daily:" + today + ":" + id, 1, 180, time + 2 * 86400000)) cfg.FREE_AI = "off";
-  media(cfg, io, state);
+  media(cfg, io, state, id);
   let messages;
   try {
     if (code) {
