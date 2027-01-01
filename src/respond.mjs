@@ -3,11 +3,11 @@ import { weatherReply } from "./weather.mjs";
 import { utterance, confirmSpoken, pauseRequest } from "./speech.mjs";
 import { quick, text } from "./messages.mjs";
 import { catReply, menu, help } from "./cat.mjs";
-import { introduction, remember, say } from "./character.mjs";
+import { introduction, remember } from "./character.mjs";
+import { bubbles, stickerText } from "./reactions.mjs";
 import { localAnswer, stuck, unavailable } from "./offline.mjs";
 import { mediaReply } from "./media.mjs";
 import { generate, queryOnly, wantsSearch } from "./voice.mjs";
-import { backup } from "./backup.mjs";
 
 export async function respond(event, state, env, io) {
   const now = io.now || new Date(),
@@ -17,7 +17,8 @@ export async function respond(event, state, env, io) {
   if (event.type === "follow") return [menu()];
   if (event.type !== "message") return [];
   const voice = msg.type === "audio";
-  const t = utterance(voice ? await io.listen?.(msg.id) : msg.text, voice);
+  const sticker = msg.type === "sticker";
+  const t = sticker ? stickerText(msg) : utterance(voice ? await io.listen?.(msg.id) : msg.text, voice);
   const identity = introduction(t);
   if (identity) return [text(identity)];
   if (voice) {
@@ -65,11 +66,8 @@ export async function respond(event, state, env, io) {
   const search = wantsSearch(t);
   const query = search ? queryOnly(t) : t;
   if (!query) return [text("給我幾個公開的關鍵字就好。帳號和電話不用貼。")];
-  let generated = await generate({ t: query, iso, hour, state, search, env, io });
+  const generated = await generate({ t: query, iso, hour, state, search, env, io });
   if (search) return [text(generated)];
-  if (msg.type === "text" && io.reserve && stuck(t, generated, state.turns)) {
-    generated = (await backup({ t, iso, hour, state, env, io })) || generated;
-  }
   const answer = stuck(t, generated, state.turns) ? localAnswer(t, state.turns) : generated;
   delete state.activity;
   if (!answer) {
@@ -81,6 +79,6 @@ export async function respond(event, state, env, io) {
     return [notice];
   }
   delete state.noticeUntil;
-  remember(state, t, answer, null, voice ? "audio" : "text");
-  return [say(t, answer)];
+  remember(state, t, answer, null, voice ? "audio" : sticker ? "sticker" : "text");
+  return bubbles(t, answer, state, io);
 }

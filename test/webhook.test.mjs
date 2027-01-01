@@ -219,3 +219,135 @@ test("the signed weather probe exercises the live Inbox and cannot deliver or re
   assert.equal(await checkWeather(env), "Open-Meteo / Open-Meteo");
   assert.equal(calls.length, 10);
 });
+
+test("a photo and caption can arrive either way, once per chat and once per webhook ID", async (t) => {
+  const conn = new DatabaseSync(":memory:");
+  t.after(() => conn.close());
+  const store = {
+    sql: { exec: (q, ...args) => ({ toArray: () => conn.prepare(q).all(...args) }) },
+    getAlarm: async () => 1,
+  };
+  const env = {
+    LINE_CHANNEL_SECRET: "test",
+    LINE_CHANNEL_ACCESS_TOKEN: "test",
+    DELIVERY_SEAL: btoa("s".repeat(32)),
+    FREE_AI: "on",
+    AI: {
+      run: async (_, data) => {
+        const latest = data.messages.at(-1).content;
+        return { response: Array.isArray(latest) ? "兩個紙箱。" : latest };
+      },
+    },
+  };
+  const box = new Inbox({ storage: store }, env);
+  const replies = [],
+    downloads = [];
+  t.mock.method(globalThis, "fetch", async (u, o) => {
+    if (u.startsWith("https://api-data.line.me/")) {
+      downloads.push(u.split("/").at(-2));
+      return new Response("img", { headers: { "content-type": "image/png" } });
+    }
+    assert.equal(u, "https://api.line.me/v2/bot/message/reply");
+    replies.push(JSON.parse(o.body));
+    return Response.json({});
+  });
+  const send = (userId, id, message, type = "message") =>
+    box.fetch(
+      new Request("https://internal/event", {
+        method: "POST",
+        body: JSON.stringify({
+          source: { type: "user", userId },
+          replyToken: id,
+          webhookEventId: id,
+          type,
+          message,
+        }),
+      }),
+    );
+  const picture = (id) => ({ id, type: "image" });
+  const caption = (text) => ({ type: "text", text });
+  const sequence = () =>
+    Promise.all([
+      send("one", "a", picture("113")),
+      send("two", "b", caption("你想要哪個紙箱？")),
+      send("one", "c", caption("那你覺得哪個大？")),
+      send("two", "d", picture("114")),
+    ]);
+  await sequence();
+  await sequence();
+  assert.deepEqual(downloads.sort(), ["113", "114"]);
+  assert.deepEqual(replies.map((x) => x.replyToken).sort(), ["c", "d"]);
+  const output = (token) => replies.find((r) => r.replyToken === token).messages[0].text;
+  assert.match(output("c"), /哪個大/);
+  assert.match(output("d"), /想要哪個紙箱/);
+  assert.doesNotMatch(output("c"), /想要哪個紙箱/);
+  await Promise.all([send("one", "e", picture("115")), send("one", "f", undefined, "unsend")]);
+  assert.equal(downloads.length, 2);
+  assert.equal(replies.length, 2);
+});
+
+test("manual vision check only accepts signed requests, uses public pixels and synthetic context once, never delivers", async (t) => {
+  const { checkVision } = await import("../src/check.mjs");
+  const conn = new DatabaseSync(":memory:");
+  t.after(() => conn.close());
+  const env = {
+    MORNING_KEY: "demo",
+    MORNING_ORIGIN: "https://example.com",
+    LINE_CHANNEL_ACCESS_TOKEN: "dummy",
+    OPENAI_API_KEY: "dummy",
+    OPENAI_MODE: "sol-low",
+    OPENAI_GRANT_UNTIL: "2099-01-02T00:00:00Z",
+    CAT_BIRTHDAY: "2019-01-01",
+    ASSETS: {
+      fetch: async (r) => {
+        assert.equal(new URL(r.url).pathname, "/brief/dawn/day-26.png");
+        return new Response("tile");
+      },
+    },
+  };
+  const box = new Inbox(
+    { storage: { sql: { exec: (q, ...args) => ({ toArray: () => conn.prepare(q).all(...args) }) } } },
+    env,
+  );
+  env.INBOX = { idFromName: (id) => id, get: () => ({ fetch: (u, o) => box.fetch(new Request(u, o)) }) };
+  let ai = 0,
+    validations = 0;
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (url.startsWith(env.MORNING_ORIGIN)) return worker.fetch(new Request(url, opts), env);
+    const body = JSON.parse(opts.body);
+    if (url === "https://api.openai.com/v1/responses") {
+      ai++;
+      assert.match(body.input[0].content, /26 換小魚乾/);
+      assert.equal(body.input[2].content[1].image_url, "data:image/png;base64," + btoa("tile"));
+      assert.doesNotMatch(opts.body, /2019|private/);
+      return Response.json({
+        model: body.model,
+        status: "completed",
+        usage: { input_tokens: 800, output_tokens: 26 },
+        output: [
+          {
+            type: "message",
+            content: [
+              { type: "output_text", text: JSON.stringify({ lines: ["小魚乾。"], sticker: "none" }) },
+            ],
+          },
+        ],
+      });
+    }
+    assert.equal(url, "https://api.line.me/v2/bot/message/validate/reply");
+    assert.deepEqual(Object.keys(body), ["messages"]);
+    assert.deepEqual(
+      body.messages.map((m) => m.type),
+      ["text", "text", "sticker"],
+    );
+    validations++;
+    return Response.json({});
+  });
+  await assert.rejects(checkVision({ ...env, MORNING_KEY: "wrong" }));
+  assert.equal(ai, 0);
+  await checkVision(env);
+  await assert.rejects(checkVision(env));
+  assert.equal(ai, 1);
+  assert.equal(validations, 1);
+  assert.equal(box.db("SELECT * FROM sessions").length, 0);
+});

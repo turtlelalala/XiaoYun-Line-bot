@@ -1,10 +1,45 @@
 import { calendarOnly } from "./brief.mjs";
-import { weatherProbe } from "./preferences.mjs";
+import { weatherProbe, visionProbe } from "./preferences.mjs";
+import { charge, prepareAI } from "./limits.mjs";
+import { generate } from "./voice.mjs";
+import { bubbles } from "./reactions.mjs";
 import { townUrl } from "./forecast.mjs";
 import { respond } from "./respond.mjs";
 import { digest } from "./digest.mjs";
 import { dateInTaipei } from "./calendar.mjs";
 import { lineApi, pushAllowance } from "./line-api.mjs";
+
+// A signed manual check uses the public day tile and a made-up conversation.
+// It never reads a session or recipient. Only a boolean leaves the Worker.
+export async function visionFixture(env, db) {
+  const io = { now: new Date(), fetch };
+  const iso = dateInTaipei(io.now);
+  const cfg = prepareAI({ ...env, FREE_AI: "off", CAT_BIRTHDAY: "" }, io, db, "fixture", true);
+  if (!io.reserve || !env.ASSETS) return false;
+  const tile = await env.ASSETS.fetch(new Request("https://fixture.invalid/brief/dawn/day-26.png"));
+  if (!tile.ok || !charge(db, "vision:" + iso, 1, 1, +io.now + 86400000)) return false;
+  const photo =
+    "data:image/png;base64," + btoa(String.fromCharCode(...new Uint8Array(await tile.arrayBuffer())));
+  const state = { turns: [["抽到 18 換紙箱，抽到 26 換小魚乾。", "那你抽一張給我看。", null, "text"]] };
+  const answer = await generate({
+    t: "這張換到什麼？只回獎品名稱。",
+    state,
+    iso,
+    hour: 9,
+    photo,
+    env: cfg,
+    io,
+  });
+  return /魚乾/.test(answer) && !/紙箱/.test(answer);
+}
+
+export async function checkVision(env, fetcher = fetch) {
+  const { ok } = await visionProbe(env.MORNING_ORIGIN, env.MORNING_KEY, fetcher);
+  if (ok !== true) throw Error("vision unavailable");
+  const messages = bubbles("抱抱嗎？", "要。\n\n我過去。", { count: 1 }, { sticker: "hug" });
+  if (messages.length !== 3) throw Error("unexpected reply format");
+  await lineApi(env, fetcher, "message/validate/reply", { messages });
+}
 
 // Check the deployed Worker, not the Node runner's copy of fetch.
 export async function checkWeather(env, fetcher = fetch) {

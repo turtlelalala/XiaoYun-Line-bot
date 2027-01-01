@@ -35,23 +35,38 @@ export function tables(db) {
 export function prune(db, now) {
   for (const name of ["sessions", "receipts", "meter"]) db("DELETE FROM " + name + " WHERE until_ms<=?", now);
 }
-export async function handle(e, env, db, fetcher = fetch, now = new Date()) {
+export async function handle(e, env, db, fetcher = fetch, now = new Date(), companion) {
   if (!eligible(e, env)) return "ignored";
   if (!env.LINE_CHANNEL_SECRET || !env.LINE_CHANNEL_ACCESS_TOKEN) throw Error("missing LINE configuration");
   const time = now.valueOf();
   const id = await sign(env.LINE_CHANNEL_SECRET, "user:" + e.source.userId);
-  const eventId = await sign(
-    env.LINE_CHANNEL_SECRET,
-    "event:" + (e.webhookEventId || e.message?.id || e.replyToken || e.timestamp),
+  if (companion && (!eligible(companion, env) || companion.source.userId !== e.source.userId))
+    return "ignored";
+  const events = companion ? [e, companion] : [e];
+  const keys = await Promise.all(
+    events.map((item) =>
+      sign(
+        env.LINE_CHANNEL_SECRET,
+        "event:" + (item.webhookEventId || item.message?.id || item.replyToken || item.timestamp),
+      ),
+    ),
   );
   prune(db, time);
-  if (!db("INSERT OR IGNORE INTO receipts VALUES(?,?) RETURNING id", eventId, time + 86400000).length)
-    return "duplicate";
+  const fresh = events.filter(
+    (_, i) => db("INSERT OR IGNORE INTO receipts VALUES(?,?) RETURNING id", keys[i], time + 86400000).length,
+  );
+  if (!fresh.length) return "duplicate";
+  let current = fresh.at(-1);
+  if (fresh.length === 2) {
+    const image = fresh.find((row) => row.message.type === "image").message;
+    const caption = fresh.find((row) => row.message.type === "text").message.text;
+    current = { ...current, message: { ...image, text: caption } };
+  }
   try {
-    return await processEvent(e, env, db, fetcher, now, id);
+    return await processEvent(current, env, db, fetcher, now, id);
   } catch (error) {
     // A provider failure may be redelivered by LINE. Never convert a reply into a push.
-    db("DELETE FROM receipts WHERE id=?", eventId);
+    for (const item of fresh) db("DELETE FROM receipts WHERE id=?", keys[events.indexOf(item)]);
     throw error;
   }
 }
@@ -106,7 +121,7 @@ async function processEvent(e, env, db, fetcher, now, id) {
     now,
   };
   const owner = slot ? slot.slot === "owner" : env.YOUR_LINE_USER_ID === e.source.userId;
-  const cfg = prepareAI(env, io, db, id, owner && e.message?.type === "text");
+  const cfg = prepareAI(env, io, db, id, owner && ["text", "image", "sticker"].includes(e.message?.type));
   if (slot?.slot === "guest") {
     delete cfg.KNOWN_DATE;
     delete cfg.MY_HOLIDAYS;

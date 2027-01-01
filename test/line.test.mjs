@@ -114,7 +114,7 @@ test("no paid calls by default, credentials or expired window alone insufficient
   for (const config of [
     {},
     { OPENAI_API_KEY: "mock" },
-    { OPENAI_API_KEY: "mock", OPENAI_MODE: "text-backup", OPENAI_GRANT_UNTIL: "2001-12-31" },
+    { OPENAI_API_KEY: "mock", OPENAI_MODE: "sol-low", OPENAI_GRANT_UNTIL: "2001-12-31" },
   ]) {
     let calls = 0;
     await respond(event("你好"), {}, config, { fetch: () => calls++, reserve: () => calls++, now: instant });
@@ -131,9 +131,9 @@ test("an active grant is owner-only, capped and put on cooldown after 429", asyn
     requests = [];
   const cfg = {
     ...env,
-    OPENAI_MODE: "text-backup",
+    OPENAI_MODE: "sol-low",
     OPENAI_API_KEY: "mock",
-    OPENAI_GRANT_UNTIL: "2099-01-01",
+    OPENAI_GRANT_UNTIL: "2099-01-01T00:00:00Z",
   };
   const fetch = async (u) => {
     requests.push(u);
@@ -171,7 +171,7 @@ test("explicit web queries omit history, demand references and prevent obvious i
       hour: 9,
       search: true,
       io,
-      env: { OPENAI_MODE: "text-backup", OPENAI_API_KEY: "mock", OPENAI_GRANT_UNTIL: "2099-01-01" },
+      env: { OPENAI_MODE: "sol-low", OPENAI_API_KEY: "mock", OPENAI_GRANT_UNTIL: "2099-01-01T00:00:00Z" },
     }),
     /https:\/\/news\.google\.com/,
   );

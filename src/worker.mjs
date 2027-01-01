@@ -4,6 +4,8 @@ import { dateInTaipei } from "./calendar.mjs";
 import { defaultDistrict, readRequest, loadPref, scheduleRequest } from "./preferences.mjs";
 import { verify } from "./vault.mjs";
 import { eligible, handle, tables, prune } from "./line.mjs";
+import { pairDelay } from "./media.mjs";
+import { visionFixture } from "./check.mjs";
 
 export class Inbox {
   constructor(ctx, env) {
@@ -13,6 +15,7 @@ export class Inbox {
     tables(this.db);
     scheduleTable(this.db);
     this.queues = new Map();
+    this.waiting = new Map();
   }
   async fetch(req) {
     const path = new URL(req.url).pathname;
@@ -28,6 +31,7 @@ export class Inbox {
     if (path === "/preference") {
       const id = await req.text();
       const headers = { "Cache-Control": "no-store" };
+      if (id === "vision") return Response.json({ ok: await visionFixture(this.env, this.db) }, { headers });
       if (id === "weather") {
         // Test configured defaults without reading the roster, overrides or private dates.
         const date = dateInTaipei();
@@ -50,7 +54,8 @@ export class Inbox {
           preview("owner"),
           this.env.GUEST_DISTRICT ? preview("guest") : null,
         ]);
-        if (!owner || (this.env.GUEST_DISTRICT && !guest)) return new Response(null, { status: 503, headers });
+        if (!owner || (this.env.GUEST_DISTRICT && !guest))
+          return new Response(null, { status: 503, headers });
         return Response.json({ ...owner, guest }, { headers });
       }
       const row = slotFor(this.db, id);
@@ -66,7 +71,42 @@ export class Inbox {
     // Only serialize events that read and write the same conversation.
     const key = e.source.userId;
     const previous = this.queues.get(key) ?? Promise.resolve();
-    const result = previous.then(() => handle(e, cfg, this.db));
+    const delay = pairDelay(e);
+    const pending = this.waiting.get(key);
+    if (pending) {
+      const done = () =>
+        pending.result.then(
+          () => new Response("ok"),
+          () => new Response("failed", { status: 502 }),
+        );
+      const before = pending.event.message;
+      if (e.webhookEventId && pending.event.webhookEventId === e.webhookEventId) return done();
+      const quote = e.message?.quotedMessageId || before.quotedMessageId;
+      const image = before.type === "image" ? before : e.message;
+      const pair = delay && before.type !== e.message.type && (!quote || quote === image.id);
+      const cancel =
+        e.type === "unsend" ||
+        e.type === "unfollow" ||
+        /^(忘掉剛才|清除記憶|\/forget)$/.test(e.message?.text);
+      pending.finish(cancel ? null : pair ? e : undefined);
+      if (pair) return done();
+    }
+    const companion = delay
+      ? new Promise((resolve) => {
+          const finish = (other) => {
+            clearTimeout(timer);
+            this.waiting.delete(key);
+            resolve(other);
+          };
+          const timer = setTimeout(finish, delay);
+          this.waiting.set(key, { event: e, finish });
+        })
+      : undefined;
+    const result = previous.then(async () => {
+      const other = await companion;
+      if (other !== null) return handle(e, cfg, this.db, fetch, new Date(), other);
+    });
+    if (delay) this.waiting.get(key).result = result;
     const tail = result.catch(() => {});
     this.queues.set(key, tail);
     try {
@@ -140,17 +180,13 @@ export default {
       const inbox = env.INBOX.get(env.INBOX.idFromName("line"));
       // Forward chats independently. Within one batch, submit events in arrival order.
       for (const events of Map.groupBy(list, (e) => e.source.userId).values()) {
-        ctx.waitUntil(
-          (async () => {
-            for (const e of events) {
-              const r = await inbox.fetch("https://internal/event", {
-                method: "POST",
-                body: JSON.stringify(e),
-              });
+        for (const e of events) {
+          ctx.waitUntil(
+            inbox.fetch("https://internal/event", { method: "POST", body: JSON.stringify(e) }).then((r) => {
               if (!r.ok) console.warn("LINE delivery failed");
-            }
-          })(),
-        );
+            }),
+          );
+        }
       }
     }
     return new Response("OK");

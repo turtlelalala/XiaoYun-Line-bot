@@ -36,7 +36,7 @@ export async function readRequest(req, secret, now = Date.now()) {
   if (!/^[a-zA-Z0-9+/]{43}=$/.test(auth || "")) return "";
   const msg = await req.text();
   const [time, id] = msg.split("\n");
-  if (!/^\d{13}\n(?:[a-zA-Z0-9+/]{43}=|weather)$/.test(msg) || Math.abs(now - Number(time)) > 60000)
+  if (!/^\d{13}\n(?:[a-zA-Z0-9+/]{43}=|weather|vision)$/.test(msg) || Math.abs(now - Number(time)) > 60000)
     return "";
   const valid = await verify("read/v1/" + msg, auth, secret);
   return valid ? id : "";
@@ -50,13 +50,15 @@ async function readMorning(origin, secret, id, fetcher, now) {
     body,
     headers: { "X-Morning-Signature": await sign(secret, "read/v1/" + body) },
     redirect: "manual",
-    signal: AbortSignal.timeout(id === "weather" ? 11000 : 6500),
+    signal: AbortSignal.timeout(id === "vision" ? 15500 : id === "weather" ? 11000 : 6500),
   });
   if (!res.ok) throw Object.assign(Error("morning lookup failed"), { status: res.status });
   return res.json();
 }
 export const weatherProbe = (origin, secret, fetcher = fetch) =>
   readMorning(origin, secret, "weather", fetcher, Date.now());
+export const visionProbe = (origin, secret, fetcher = fetch) =>
+  readMorning(origin, secret, "vision", fetcher, Date.now());
 
 export async function readRemote(origin, secret, uid, fetcher = fetch, now = Date.now()) {
   if (!secret || !uid) throw Error("missing preferences");
