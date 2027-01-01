@@ -44,13 +44,29 @@ export async function sol({ t, state, io, env, instructions, photo, literal, dea
       instructions +
       "\nlines 每項是一個 LINE 氣泡，一句能說完就停。sticker 預設 none。只配你自己此刻的反應。難過、拒絕、認真求助、讀字時不用貼圖。",
   };
-  const size = () => new TextEncoder().encode(JSON.stringify(request)).length;
-  while (input.length > 1 && size() > 7000) input.splice(0, input[0].role === "assistant" ? 1 : 2);
-  const bytes = size();
   const ms = Math.min(10500, deadline - Date.now());
-  if (bytes > 7000 || !(ms > 0)) return "";
-  const settle = io.reserve(cost(bytes + 512 + (photo ? 6000 : 0), request.max_output_tokens));
-  if (!settle) return "";
+  if (!(ms > 0)) return "";
+  // Fit a single request before spending a turn. Keep whole exchanges and the
+  // full image hold. Shorten the reply only when the full allowance can't fit.
+  const settle = io.reserve((available) => {
+    const extra = 512 + (photo ? 6000 : 0);
+    const encoder = new TextEncoder();
+    while (input.length) {
+      const bytes = encoder.encode(JSON.stringify(request)).length;
+      const full = cost(bytes + extra, request.max_output_tokens);
+      if (bytes <= 7000 && full <= available) return full;
+      if (bytes <= 7000 && input.length <= 3 && !photo && cost(bytes + extra, 256) <= available) {
+        request.max_output_tokens = 256;
+        return cost(bytes + extra, 256);
+      }
+      if (input.length === 1) return;
+      input.splice(0, input[0].role === "assistant" ? 1 : 2);
+    }
+  });
+  if (!settle) {
+    io.noHold = true;
+    return "";
+  }
   if (photo)
     input.at(-1).content = [
       { type: "input_text", text: content },

@@ -99,7 +99,7 @@ export async function mediaReply(msg, t, state, env, io) {
     if (last?.[3] === "pending") state.turns.pop();
     const answer = await io.see?.(msg, question);
     if (answer) return bubbles(question, answer, state, io);
-    if (io.limit === "daily") return [text("看圖的免費額度用完了，台灣時間早上 8 點後可以再傳。")];
+    if (io.limit === "daily") return [text("看圖的免費額度暫時受限。晚點再傳給我看。")];
     if (io.limit === "chat") return [text("今天看圖和聊天的次數用完了，過午夜可以再傳。")];
     return [text("剛才那張我沒看清楚。再傳一次給我？")];
   }

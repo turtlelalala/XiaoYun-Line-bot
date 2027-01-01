@@ -199,6 +199,55 @@ test("free fallback covers malformed, empty and repeated responses without expos
   assert.match(await send("可以抱你嗎"), /抱/);
   assert.equal(requests.length, 3);
 });
+test("a short turn uses the remaining budget by dropping the oldest pairs before reserving", async () => {
+  const { db, env, send, requests, setReply } = await setup();
+  env.OWNER_PERSON = "小海";
+  env.AI.run = async () => {
+    throw Error("unexpected fallback");
+  };
+  for (let i = 0; i < 8; i++) {
+    setReply("坐在同一個地方看窗戶。" + i);
+    await send("這邊有幾隻鳥啊" + i);
+  }
+  for (const key of ["backup:2027-03-01", "grant:" + cutoff]) {
+    db("UPDATE meter SET amount=16 WHERE id=?", key);
+    db("UPDATE meter SET amount=35500 WHERE id=?", "usd:" + key);
+  }
+  db("INSERT INTO meter VALUES('free-retry',1,?)", start + 300000);
+  setReply("窗邊啊。");
+  assert.equal(await send("小貓咪呢"), "窗邊啊。");
+  assert.equal(requests.length, 9);
+  const { body, req } = requests.at(-1);
+  assert.equal(body.reasoning.effort, "low");
+  assert.equal(body.model, "gpt-6.2-sol");
+  assert.ok((Buffer.byteLength(req.body) + 512) * 2.5 + body.max_output_tokens * 10 <= 12500);
+  assert.ok(body.input.length >= 3 && body.input.length < 17);
+  assert.match(body.input.at(-2).content, /7$/);
+  assert.equal(db("SELECT amount FROM meter WHERE id='backup:2027-03-01'")[0].amount, 17);
+  assert.equal(db("SELECT amount FROM meter WHERE id='usd:backup:2027-03-01'")[0].amount, 37450);
+});
+
+test("a reduced output allowance never drops thinking, accepts an unaffordable photo or frees a failed hold", async () => {
+  const { db, send, env, requests, setReply } = await setup();
+  env.OWNER_PERSON = "小海";
+  db("INSERT INTO meter VALUES('free-retry',1,?)", start + 60000);
+  db("INSERT INTO meter VALUES('usd:backup:2027-03-01',37200,?)", start + 2 * 86400000);
+  await send({ type: "image", id: "111" });
+  assert.equal(requests.length, 0);
+  assert.equal(db("SELECT amount FROM meter WHERE id='usd:backup:2027-03-01'")[0].amount, 37200);
+  setReply("timeout");
+  await send("貓貓寶貝");
+  assert.equal(requests.length, 1);
+  const { body, req } = requests[0];
+  assert.equal(body.reasoning.effort, "low");
+  assert.equal(body.max_output_tokens, 256);
+  const hold = Math.ceil((Buffer.byteLength(req.body) + 512) * 2.5 + body.max_output_tokens * 10);
+  assert.ok(hold <= 10800);
+  assert.equal(db("SELECT amount FROM meter WHERE id='usd:backup:2027-03-01'")[0].amount, 37200 + hold);
+  assert.match(await send("窗外有什麼？"), /免費備援/);
+  assert.equal(requests.length, 1);
+});
+
 test("daily and period caps include previous usage, survive forget and count failed attempts", async () => {
   const { send, requests, db, setReply } = await setup();
   db("INSERT INTO meter VALUES(?,?,?)", "grant:" + cutoff, 477, Date.parse(cutoff));

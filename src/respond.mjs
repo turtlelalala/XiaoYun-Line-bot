@@ -22,7 +22,7 @@ export async function respond(event, state, env, io) {
   const identity = introduction(t);
   if (identity) return [text(identity)];
   if (voice) {
-    if (io.limit === "daily") return [text("聽語音的免費額度用完了，早上 8 點後會恢復。可以先打字給我。")];
+    if (io.limit === "daily") return [text("聽語音的免費額度暫時受限。先打字給我好嗎？")];
     if (io.limit === "chat") return [text("今天聽語音和聊天的次數用完了，過午夜可以再傳。")];
     if (!t) return [text("這段沒聽清楚。可以打字給我嗎？")];
     const action = confirmSpoken(t);
@@ -86,7 +86,7 @@ export async function respond(event, state, env, io) {
   const answer = stuck(t, spoken, state.turns) ? localAnswer(t, state.turns) : spoken;
   if (!state.ball) delete state.activity;
   if (!answer) {
-    const notice = unavailable(io.limit, !!generated);
+    const notice = unavailable(io.limit, !!generated, io.noHold);
     // Keep trying each new turn, but do not echo the same outage into the chat.
     if (state.noticeUntil > n && state.turns?.at(-1)?.[1] === notice.text) return [];
     if (io.limit || env.FREE_AI === "on") state.noticeUntil = n + (io.limit ? 120000 : 30000);

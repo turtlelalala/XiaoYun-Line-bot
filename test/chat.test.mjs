@@ -106,7 +106,8 @@ test("daily exhaustion is shared, never copied into chat, and retried at 08:00 T
     return { response: "我們剛才聊到紙袋。" };
   });
   const notice = await send("紙袋為什麼會響");
-  assert.match(notice.text, /額度.*8/);
+  assert.match(notice.text, /額度.*暫時/);
+  assert.doesNotMatch(notice.text, /8 點|明天|已用完/);
   assert.doesNotMatch(JSON.stringify(db("SELECT * FROM sessions")), /provider details/);
   assert.match((await send("想不想親一下")).text, /親|好呀|要|額頭/);
   assert.equal((await send("紙箱", undefined, "B")).type, "flex");
@@ -115,6 +116,32 @@ test("daily exhaustion is shared, never copied into chat, and retried at 08:00 T
   assert.equal((await send("前面聊到哪了", "2027-01-01T08:00:01+08:00")).text, "我們剛才聊到紙袋。");
   assert.equal(calls, 2);
   assert.doesNotMatch(JSON.stringify(context), /額度|provider details|4006/);
+});
+
+test("a daily rejection only pauses on-demand use briefly, even with an old reset marker", async () => {
+  let calls = 0;
+  const { send, db } = inbox(async () => {
+    if (++calls === 1) throw Object.assign(Error("account limited"), { code: 4006 });
+    return { response: "這邊有一隻小蟲。" };
+  });
+  const now = Date.parse("2027-01-01T14:57:00+08:00");
+  db("INSERT INTO meter VALUES('free-limit',1,?)", Date.parse("2027-01-02T08:00:00+08:00"));
+  assert.match((await send("你在想什麼", now)).text, /額度/);
+  assert.equal(calls, 1);
+  assert.doesNotMatch((await send("寶貝貓咪", now + 60000)).text, /額度|重試|接上/);
+  assert.equal(calls, 1);
+  assert.match((await send("窗外有誰", now + 600000)).text, /小蟲/);
+  assert.equal(calls, 2);
+});
+
+test("compound nicknames stay conversational without a model, full questions stay questions", async () => {
+  const { localAnswer } = await import("../src/offline.mjs");
+  for (const t of ["寶寶貓貓", "貓咪寶貝", "小雲寶貝呀🩷", "貓貓寶貝小雲！"]) {
+    const reply = localAnswer(t);
+    assert.ok(reply);
+    assert.notEqual(localAnswer(t, [[t, reply]]), reply);
+  }
+  assert.equal(localAnswer("貓貓怎麼都不吃飯？"), undefined);
 });
 
 test("ordinary 429 is transient and a menu tap never counts toward AI use", async () => {
