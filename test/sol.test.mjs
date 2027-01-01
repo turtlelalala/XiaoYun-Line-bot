@@ -273,6 +273,60 @@ test("daily and period caps include previous usage, survive forget and count fai
   assert.equal(requests.length, n + 1);
   assert.equal(db("SELECT * FROM meter WHERE id LIKE 'grant:%'").length, 0);
 });
+test("a private period budget replaces both count caps and carries forward the existing spend", async () => {
+  const { db, env, requests, send } = await setup();
+  env.OPENAI_GRANT_USD = "3.50";
+  const grant = "grant:" + cutoff;
+  for (const [key, count, spent] of [
+    ["backup:2027-03-01", 24, 48000],
+    [grant, 480, 960000],
+  ]) {
+    db("INSERT INTO meter VALUES(?,?,?)", key, count, Date.parse(cutoff));
+    db("INSERT INTO meter VALUES(?,?,?)", "usd:" + key, spent, Date.parse(cutoff));
+  }
+  await send("你在看什麼？", "guest");
+  assert.equal(requests.length, 0);
+  await send("你在看什麼？");
+  await send({ type: "image", id: "111" });
+  assert.equal(requests.length, 2);
+  assert.equal(db("SELECT amount FROM meter WHERE id=?", grant)[0].amount, 482);
+  assert.equal(db("SELECT amount FROM meter WHERE id=?", "usd:" + grant)[0].amount, 963900);
+  db("UPDATE meter SET amount=3499999 WHERE id=?", "usd:" + grant);
+  await send("忘掉剛才");
+  await send("再問一次", "owner", start + 86400000);
+  assert.equal(requests.length, 2);
+  assert.equal(db("SELECT amount FROM meter WHERE id=?", "usd:" + grant)[0].amount, 3499999);
+  await send("再問一次", "owner", Date.parse(cutoff));
+  assert.equal(requests.length, 2);
+});
+
+test("a period ceiling includes outstanding reservations and cannot be reset by changing the amount", async () => {
+  const { prepareAI } = await import("../src/limits.mjs");
+  const { db, env } = await setup();
+  const configure = (budget) => {
+    const io = { now: new Date(start) };
+    prepareAI({ ...env, OPENAI_GRANT_USD: budget }, io, db, "fake", true);
+    return io;
+  };
+  const io = configure("2");
+  const settle = io.reserve(1999999);
+  assert.equal(typeof settle, "function");
+  assert.equal(io.reserve(2), undefined);
+  assert.equal(configure("1").reserve(1), undefined);
+  settle(1990000);
+  assert.equal(typeof configure("2.00").reserve(10000), "function");
+  assert.equal(io.reserve(1), undefined);
+});
+
+test("invalid private amounts fail closed instead of enabling legacy spending", async () => {
+  const { env, requests, send } = await setup();
+  for (const value of ["", "0", "0.00", "-1", "1e2", "1.001", "Infinity", "3 USD", " 3"]) {
+    env.OPENAI_GRANT_USD = value;
+    await send("你躲去哪了？");
+  }
+  assert.equal(requests.length, 0);
+});
+
 test("the previous case of exhausted Workers AI still allows Sol owner photos and excludes guests", async () => {
   const { send, requests, env } = await setup();
   env.AI.run = async () => {

@@ -18,7 +18,7 @@ const freeBackoff = 10 * 60000;
 
 // Wrap only actual inference. Reading a menu or checking the weather costs no chat turn.
 export function prepareAI(env, io, db, id, ownerChat) {
-  const { OPENAI_API_KEY, ...cfg } = env;
+  const { OPENAI_API_KEY, OPENAI_GRANT_USD, ...cfg } = env;
   const time = io.now.valueOf();
   const today = dateInTaipei(io.now);
   // The provider can reject requests across a UTC reset. Recheck on demand,
@@ -58,10 +58,20 @@ export function prepareAI(env, io, db, id, ownerChat) {
     /T.*(?:Z|[+-]\d\d:\d\d)$/.test(env.OPENAI_GRANT_UNTIL) &&
     until > time
   ) {
-    const windows = [
-      ["backup:" + today, 24, time + 2 * day],
-      ["grant:" + env.OPENAI_GRANT_UNTIL, 480, until],
-    ];
+    // The expiry identifies the existing ledger. Editing its ceiling must not reset spend.
+    const grant = "grant:" + env.OPENAI_GRANT_UNTIL;
+    let windows;
+    if (OPENAI_GRANT_USD === undefined) {
+      windows = [
+        ["backup:" + today, time + 2 * day, 48000, 24],
+        [grant, until, 960000, 480],
+      ];
+    } else {
+      if (!/^(?:0|[1-9]\d{0,5})(?:\.\d{1,2})?$/.test(OPENAI_GRANT_USD)) return cfg;
+      const ceiling = Math.round(Number(OPENAI_GRANT_USD) * 1e6);
+      if (ceiling <= 0) return cfg;
+      windows = [[grant, until, ceiling]];
+    }
     io.reserve = (quote) => reserve(db, quote, time, windows);
     io.cooldown = () => db("INSERT OR REPLACE INTO meter VALUES('cooldown',1,?)", time + 6 * 3600000);
     cfg.OPENAI_API_KEY = OPENAI_API_KEY;
@@ -76,11 +86,11 @@ function reserve(db, quote, now, windows) {
   const read = (key) => db("SELECT amount FROM meter WHERE id=?", key)[0]?.amount;
   const holds = [];
   let available = Infinity;
-  for (const [key, attempts, until] of windows) {
+  for (const [key, until, ceiling, attempts = Infinity] of windows) {
     const count = read(key) ?? 0;
     const cost = read("usd:" + key) ?? count * 2000;
     if (count >= attempts) return;
-    available = Math.min(available, attempts * 2000 - cost);
+    available = Math.min(available, ceiling - cost);
     holds.push([key, count, cost, until]);
   }
   const price = typeof quote === "function" ? quote(available) : quote;
