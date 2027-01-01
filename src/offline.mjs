@@ -25,6 +25,10 @@ const praise = /可愛|好乖|好聰明|(?:好|[那這]麼)寶[寶貝]/;
 const nickname = /^(?:小[雲昀]|阿雲|寶[寶貝]|小?貓[貓咪]?){1,3}[呀啊啦喔欸]*[💗💕🩷❤️~]*$/u;
 const again =
   /^(?:那|到底|所以)?(?:要不要|要嗎|好不好|可以嗎|真的嗎|要|再一次|再一[次口下個])[啊呀嘛嗎啦呢喔哦]*$/;
+const belly =
+  /^(?:小[雲昀]|你|貓貓)?的?肚[皮肚子][呀啊喔]*$|摸(?:摸|一下)?(?:你的?|小[雲昀]的?)?肚[皮肚子]|肚[皮肚子].{0,4}摸/;
+const petAgain =
+  /^(?:那|我|可以|再|給我|讓我|就|大|小|輕輕){0,3}摸[摸一下好不可以嗎嘛啊啦呢]*\p{Extended_Pictographic}*$/u;
 const replies = [
   [stop, ["好，停了。", "好，我不動。"]],
   [nickname, ["嗯？", "叫我幹嘛。", "（轉過一邊耳朵。）"]],
@@ -33,6 +37,7 @@ const replies = [
   [/陪我|靠近一點|累|難過|不開心|想哭|壓力|好煩/, ["好，我在。", "（挨著你趴下來。）", "我陪你躺一下。"]],
   [kiss, ["（把額頭偏過來一點。）", "鼻子留給我。", "親夠了，換我洗臉。"]],
   [/抱(?!歉|怨|負)/, ["抱可以，腳要有地方踩。", "（只把兩隻前腳搭上來。）", "先別抱，我自己走。"]],
+  [belly, ["（翻了個身，背靠著你。）", "肚子不給摸。", "下巴可以。"]],
   [/摸/, ["下巴這邊。", "（把你的手頂回頭上。）", "再摸一下。"]],
   [/愛我/, ["愛啊。", "嗯，很愛。"]],
   [/想我|喜歡我/, ["嗯。", "有啊。"]],
@@ -48,7 +53,13 @@ export function localAnswer(t, turns = []) {
   const [last = "", reply = ""] = turns.at(-1) || [];
   const line = key(t);
   let topic = line;
-  if (again.test(line) && !stop.test(last)) {
+  if (
+    !stop.test(last) &&
+    (again.test(line) || petAgain.test(line)) &&
+    (belly.test(key(last)) || /肚.{0,3}不給/.test(reply))
+  )
+    topic = "肚皮";
+  else if (again.test(line) && !stop.test(last)) {
     if (kiss.test(last) || /親這邊|額頭往你/.test(reply)) topic = "親親";
     else if (/抱|摸/.test(last)) topic = last;
   }

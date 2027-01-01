@@ -171,6 +171,46 @@ test("inference stops at the per-chat limit and starts again at Taipei midnight"
   assert.equal((await send("剛才在做什麼", "2027-01-02T00:00:01+08:00")).text, "回覆第4次。");
 });
 
+test("petting history drops the old metaphor but keeps actual gloves, photos and the original turns intact", async () => {
+  const turns = [
+    ["我買了什麼？", "一副白手套。", null, "photo"],
+    ["白手套戴起來如何？", "白手套有點大。", null, "text"],
+    ["翻過來讓我揉肚子", "（伸出白手套擋住）", null, "text"],
+  ];
+  const original = structuredClone(turns);
+  let sent;
+  const say = conversation(
+    async (_, { messages }) => {
+      sent = messages;
+      return { response: "你摸下巴就好。" };
+    },
+    15,
+    { turns },
+  );
+  assert.equal(await say("一下也不行？"), "你摸下巴就好。");
+  assert.doesNotMatch(sent[0].content + sent.at(-2).content, /白手套/);
+  assert.match(sent.at(-2).content, /擋住/);
+  assert.deepEqual(
+    sent.slice(1, 5).map((m) => m.content),
+    original.slice(0, 2).flatMap((t) => t.slice(0, 2)),
+  );
+  assert.deepEqual(turns, original);
+});
+
+test("an offline cat can keep its belly to itself and still welcome ordinary chin scratches", async () => {
+  const { localAnswer } = await import("../src/offline.mjs");
+  const turns = [];
+  for (const q of ["你的肚皮", "可以摸嗎", "再摸一下嘛"]) {
+    const a = localAnswer(q, turns);
+    assert.ok(a && !turns.some(([, old]) => old === a));
+    assert.doesNotMatch(a, /輕輕摸|再摸一下|白手套/);
+    turns.push([q, a]);
+  }
+  assert.doesNotMatch(localAnswer("不要摸了", turns), /下巴|摸一下/);
+  assert.equal(localAnswer("我肚子痛"), undefined);
+  assert.doesNotMatch(localAnswer("摸摸下巴", turns), /肚/);
+});
+
 test("a nickname, praise and a second invitation do not all ask for more affection offline", async () => {
   const say = conversation(null);
   assert.doesNotMatch(await say("小雲寶貝"), /沒接上|再試|親|抱|最喜歡/);

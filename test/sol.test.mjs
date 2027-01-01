@@ -398,6 +398,20 @@ test("price holds settle once and missing usage, attempted resets and concurrent
   assert.equal(disabled.reserve, undefined);
 });
 
+test("Sol keeps a cat's decision across turns without learning a nickname for its paws", async () => {
+  const { send, requests, setReply } = await setup();
+  setReply("不給。（用白手套擋住肚皮）");
+  await send("給我揉揉肚子？");
+  setReply("我想躺著而已。");
+  assert.equal(await send("就一下呢？"), "我想躺著而已。");
+  const { input, instructions } = requests.at(-1).body;
+  assert.doesNotMatch(instructions, /白手套/);
+  assert.match(instructions, /肚/);
+  assert.match(input.at(-2).content, /不給/);
+  assert.doesNotMatch(input.at(-2).content, /白手套/);
+  assert.equal(requests.length, 2);
+});
+
 test("short exchanges keep a cat's unfinished business through praise without adding an API call", async () => {
   const { send, requests, setReply } = await setup();
   const lines = [
