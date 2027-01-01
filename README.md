@@ -11,12 +11,13 @@
 | 給小雲看照片 | 先問「你挑哪個？」再傳圖，或先傳圖再問「右邊寫什麼？」 |
 | 查公開資料 | 查一下 賓士貓、查一下 最新天文新聞 |
 | 控制聊天與推播 | 功能、忘掉剛才、暫停早報、恢復早報 |
+| 主收件人的主動聊天 | 暫停主動找我、主動找我 |
 
 直接傳「我的天氣」就看自己的預報點。指名別區只查一次，十五分鐘內可接著問同一個地方。「天氣設為大安區」同時改自己的早報和查詢地點。「清除地點」回到自己的預設區，另一人的設定不受影響。傳 LINE 位置會先顯示附近預報點，再由你確認。只存選定的地名，不存座標、地址或追蹤行蹤。語音也能查。涉及改設定、清記憶、搜尋的語音要求，需點按確認才生效。
 
 ## 跟小雲說話
 
-牠慢熟，熟了會自己跑來鬧你。撲空了還想試，被誇會有點不好意思。你說累，牠也可以安靜待著。
+牠會研究落地的小白球怎麼彈，也會忙著等窗邊的小蟲自己飛近。跟你熟了會吐槽幾句，偶爾順便誇自己。你累了，牠可以安靜待著。這些是聊天時的性格提示，實際用詞會變。
 
 可以先聊再傳圖，也可以先傳圖再補一句。Worker 收到照片會等 2.6 秒，收到像是看圖的短句會等 1.8 秒。相鄰的圖和相關文字會盡量合併，用一次 LINE 回覆。相隔較久就接續上一輪，明確提到照片但還沒傳時，會暫記問題等圖。選單和設定指令分開處理。
 
@@ -26,7 +27,16 @@
 
 如果小雲說「再問我一次」，直接追問即可。超過五分鐘或取不到圖時才需要重傳。原圖超過 2.4 MB 或格式不支援時，會嘗試讀取 [LINE 預覽圖](https://developers.line.biz/en/reference/messaging-api/#get-message-content-preview)。小字、插圖和顏色仍可能誤判。
 
-「我回來了」「摸摸」和「陪我一下」會接著前面聊。只有點按或輸入完整的遊戲指令才會開卡片。「紙箱都破了，你還要睡？」是聊天。剛才玩的內容和結果可在十五分鐘內接著問，戰績保留到本次對話清除為止。舊的「白球」按鈕仍可用。
+「我回來了」「摸摸」和「陪我一下」會接著前面聊。只有點按或輸入完整的遊戲指令才會開卡片。「紙箱都破了，你還要睡？」是聊天。小雲等球時，插句話再丟也接得上。換活動、說不玩或過十五分鐘會結束等待。戰績保留到本次對話清除為止。
+
+## 小雲自己來找你
+
+選用功能，只限已同意的主收件人。啟用後第一次排程開始計時，之後每次收到你的訊息都重新抽一次時間。安靜約 24 到 48 小時後，全天都有機會收到一則，台北時間 23 點到隔天 7 點前採用 LINE 靜音推播。早報不算你回話。你沒接話，牠就不再追傳。
+
+- 傳「暫停主動找我」只停主動聊天，傳「主動找我」重新計時。「暫停早報」會撤下推播用的收件代號，兩種都會停。「忘掉剛才」或收回訊息會取消這次等待。封鎖後需重新開啟。
+- 主動聊天只用免費 Workers AI，從最近三次沒聊過的題材挑一件來開口。產生開場白時不讀舊對話。保留最近三個題材和下一次時間，開場白的去重代號保存 32 天，實際送出的話最多留 24 小時，好讓你接著聊。
+- 有時會查最近 48 小時的公開體育新聞。只用設定的公開關鍵字查 Google News RSS，按來源、日期和主題過濾，保留原標題、日期和連結。開場模型不讀報導內容，查不到就換題材。
+- 每月最多 8 次發送嘗試。先查 LINE 餘額，為兩人保留到月底的早報額度和原有緩衝。免費模型不可用、開場重複、你正在說話或額度不足時跳過。發送結果不明也不重傳。
 
 ## 早報怎麼讀
 
@@ -45,6 +55,7 @@
 | 預報來源、城市、判讀時段 | [forecast](src/forecast.mjs)、[places](src/places.mjs)、[rain](src/rain.mjs) |
 | 查天氣、校曆、早報內容、版面 | [weather](src/weather.mjs)、[calendar](src/calendar.mjs)、[digest](src/digest.mjs)、[brief](src/brief.mjs) |
 | 性格、對話、遊戲 | [character](src/character.mjs)、[respond](src/respond.mjs)、[reactions](src/reactions.mjs)、[cat](src/cat.mjs) |
+| 主動聊天、時段與額度 | [visits](src/visits.mjs)、[排程](wrangler.toml) |
 | 模型與搜尋、語音與圖片 | [voice](src/voice.mjs)、[speech](src/speech.mjs)、[media](src/media.mjs) |
 | 用量、Sol、重複回覆 | [limits](src/limits.mjs)、[sol](src/sol.mjs)、[offline](src/offline.mjs) |
 | 收件、去重、發送 | [worker](src/worker.mjs)、[line](src/line.mjs)、[line-api](src/line-api.mjs)、[delivery](src/delivery.mjs) |
@@ -62,6 +73,8 @@
 
 在 Worker 的 Secrets 分別設定 `OWNER_DISTRICT` 和 `GUEST_DISTRICT`，填入支援的台北行政區全名（含「區」）。日常查詢、定時早報和備援查詢共用這份設定。預設區不會新增收件人，邀請配對成功後才啟用第二人的天氣。重新指定收件人時，請一併更新該位置的預設區。
 
+主動聊天預設關閉。主收件人同意後，在名單模式、每日早報及免費 AI 都已啟用的 Worker 設定 Secret `OWNER_VISITS=on`。排程每 20 分鐘檢查一次，與早報分開。可選的 `OWNER_PERSON` 僅限主收件人指定的公開體壇人物，供相關對話辨別稱呼和搜尋公開新聞。換主收件人時先移除兩項設定，重新確認同意並重設 visits 的綁定。請勿將姓名、私人對話或金鑰提交到版本庫。
+
 1. Node 24 執行 `npm test`。Render 相容層使用 Python 3.12，安裝 requirements.txt 後執行 `python -m unittest discover -s test`。本機測試使用模擬服務。
 2. 在 Workers Free 設定 LINE_CHANNEL_SECRET、LINE_CHANNEL_ACCESS_TOKEN。雙人模式另需 MORNING_KEY 和 DELIVERY_SEAL，後者用獨立的 32 個隨機位元組經 Base64 編碼。CAT_BIRTHDAY、KNOWN_DATE、MY_HOLIDAYS 為選填。所有個人設定放 Secrets。CAT_BIRTHDAY 用 YYYY-MM-DD，未填時不估生日。模型只會看到算好的年齡。
 3. 用 Wrangler 部署 [wrangler.toml](wrangler.toml)，保留既有變數。AUDIO_BASE_URL 為自己的 HTTPS 根網址，CHAT_ROSTER 設為 on 可限制在完成核對的名單。單人模式可另限 YOUR_LINE_USER_ID。將 LINE webhook 指到 /callback，驗證空事件。
@@ -75,12 +88,12 @@
 - 每個聊天室各留最近八輪短文字，含短期遊戲內容。閒置 24 小時後清理，收回訊息、封鎖或傳「忘掉剛才」可清除對話與遊戲。地點和訂閱偏好分開存放。照片、音檔不寫入資料庫。搜尋僅傳查詢詞，請勿輸入個資。免費搜尋使用 Google News RSS 或維基百科。
 - Workers AI 看圖時只收照片和需要查證的問題，不附聊天紀錄。一般分享照片時，再用畫面重點、當次訊息與同一聊天室最近兩輪對話接話，不附圖片。這比一般聊天多用一次模型額度，回覆也可能較慢。明確要求讀字或數字時會直接回覆辨識結果，避免轉述時改字。
 - 追問照片需設定 DELIVERY_SEAL。加密的 LINE 訊息代號和照片問答五分鐘後失效，換圖會清掉上一張的問答。照片、模型內部的畫面摘要都不寫入資料庫。
-- `FREE_AI=on` 時，第二位收件人、未啟用 Sol 的聊天室及 Sol 備援使用 Workers AI 的 [Qwen 3.8 27B](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/) 聊天和看圖，語音用 Whisper。一般對話最多帶最近四輪。每人每天最多 180 則用到 Workers AI 的訊息，台灣時間午夜重算。選單、遊戲、校曆與天氣不計入。收到明確的[每日免費額度](https://developers.cloudflare.com/workers-ai/platform/pricing/)耗盡訊號時，等台灣時間早上 8 點重置再試。一般忙線不會鎖到隔天。
+- `FREE_AI=on` 時，第二位收件人、未啟用 Sol 的聊天室及 Sol 備援使用 Workers AI 的 [Qwen 3.8 27B](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/) 聊天和看圖，語音用 Whisper。一般聊天最多帶最近八輪短對話，長訊息優先留最近幾輪。每人每天最多 180 則用到 Workers AI 的訊息，主動聊天共用，台灣時間午夜重算。選單、遊戲、校曆與天氣不計入。收到明確的[每日免費額度](https://developers.cloudflare.com/workers-ai/platform/pricing/)耗盡訊號時，等台灣時間早上 8 點重置再試。一般忙線不會鎖到隔天。
 - 回覆前會比對最近四輪，略過重複的回答和空泛的接話。模型無法使用時，小雲可以接續簡單的招呼和互動。接不上就說明原因，同一則額度提醒兩分鐘內不連發。回覆失敗不轉成推播。
 
 ### 主收件人的 Sol 聊天與照片
 
-預設關閉。啟用後，主收件人的聊天優先用 [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)，推理強度 `low`。透過 Responses API 傳角色設定、當句及至多三輪近期文字，包括遊戲、照片問答和貼圖含意。看圖時同一次附上這張圖，單純讀字時省略前文。設定 `store: false`。第二人、語音、搜尋、推播及固定指令不使用這把金鑰。Sol 失敗、重複、額度不足或到期時改用免費備援。
+預設關閉。啟用後，主收件人的聊天優先用 [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)，推理強度 `low`。透過 Responses API 傳角色設定、當句及至多八輪短對話，包括遊戲、主動開場、照片問答和貼圖含意。近期文字共用原有字數限制，請求過長會先移除較早的內容。看圖時同一次附上這張圖，單純讀字時省略前文。設定 `store: false`。第二人、語音、搜尋、推播及固定指令不使用這把金鑰。Sol 失敗、重複、額度不足或到期時改用免費備援。
 
 1. 確認 [API 補助](https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions)、到期日和帳戶扣款設定。只在 Worker Secrets 設 `OPENAI_API_KEY`、`OPENAI_MODE=sol-low` 和含時區的 `OPENAI_GRANT_UNTIL`。使用有期限和支出上限的 Responses 專用金鑰，名單比對 owner，單人模式比對 `YOUR_LINE_USER_ID`。舊 Render 不啟用。
 2. 台北每曆日最多 24 次及 US$0.048，同一補助期間最多 480 次及 US$0.96。先按文字大小、圖片和最多 384 個輸出 tokens 保守預留，再按回傳用量以[標準費率](https://developers.openai.com/api/docs/pricing/)估算，輸入採較高的短期快取寫入費率。預留不足即改走備援。逾時或缺用量時保留全額，沿用舊計數，清除聊天不重置。授權或額度錯誤會暫停六小時。到期不自動展延。程式無法查詢共享帳戶的補助餘額或阻止帳戶使用其他付款方式。

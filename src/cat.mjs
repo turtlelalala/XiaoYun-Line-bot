@@ -34,6 +34,7 @@ const responses = new Map([
 ]);
 
 const throws = ["球往左滾", "球往右彈", "假裝把球丟出去"];
+const startBall = /^(?:白球|小球|玩球|再一局|丟球|再來一球)$/;
 function chase(t, state, n) {
   if (!state.ball) return quick(text("你手上那顆呢？"), [["再拿一顆", "玩球"]]);
   delete state.ball;
@@ -64,7 +65,6 @@ function chase(t, state, n) {
 
 function play(t, state, n) {
   if (throws.includes(t)) return chase(t, state, n);
-  delete state.ball;
   if (/^(?:找小[雲昀]|開門)$/.test(t)) {
     state.activity = "在窗邊玩筆";
     return menu();
@@ -85,7 +85,7 @@ function play(t, state, n) {
       [c, d],
     ]);
   }
-  if (/^(?:白球|小球|玩球|再一局|丟球|再來一球)$/.test(t)) {
+  if (startBall.test(t)) {
     state.ball = true;
     state.activity = "趴低盯著小球";
     return quick(text(choose(["這裡。", "（往後挪了半步，眼睛一直盯著球。）", "好了，丟。"], state.rounds)), [
@@ -142,6 +142,14 @@ export function catReply(t, state, n, iso, hour, birth) {
     ];
   const command = t.replace(/^(數|藏)白球$/, "$1小球").replace(/[！!。]+$/gu, "");
   const message = play(command, state, n);
+  if (
+    state.ball &&
+    !startBall.test(command) &&
+    (message || /^(?:摸摸|陪我一下|休息|先?不玩|先?不要玩|先?停)/.test(command))
+  ) {
+    delete state.ball;
+    if (!message) delete state.activity;
+  }
   if (!message) return null;
   state.playUntil = n + 15 * 60 * 1000;
   remember(state, t, message.text || message.altText, state.playUntil, "play");

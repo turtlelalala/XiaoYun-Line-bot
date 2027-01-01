@@ -143,3 +143,25 @@ test("inference stops at the per-chat limit and starts again at Taipei midnight"
   assert.equal((await send("你在做什麼", before, "B")).text, "回覆第3次。");
   assert.equal((await send("剛才在做什麼", "2027-01-02T00:00:01+08:00")).text, "回覆第4次。");
 });
+
+test("a nickname, praise and a second invitation do not all ask for more affection offline", async () => {
+  const say = conversation(null);
+  assert.doesNotMatch(await say("小雲寶貝"), /沒接上|再試|親|抱|最喜歡/);
+  assert.doesNotMatch(await say("你今天好可愛"), /再說|還想聽|親|抱|鑽/);
+  assert.doesNotMatch(await say("對啊"), /再摸|親|抱/);
+  await say("親一下嗎？");
+  await say("還要親嗎");
+  assert.match(await say("再親一下呢？"), /夠|洗臉|等|停|一次就好/);
+  assert.match(await say("你愛我嗎"), /愛/);
+});
+
+test("teasing stays off when someone is upset and no reaction contradicts a refusal", async () => {
+  const { bubbles } = await import("../src/reactions.mjs");
+  const say = conversation(null);
+  assert.doesNotMatch(await say("我很難過，你可以先不要逗我嗎"), /哈哈|囉嗦|嫌|你又/);
+  for (const answer of ["先別抱，我在忙。", "我現在不想抱。", "抱夠了，換我洗臉。"]) {
+    assert.deepEqual(bubbles("抱抱嘛", answer, { count: 4 }, { sticker: "hug" }), [
+      { type: "text", text: answer },
+    ]);
+  }
+});

@@ -7,6 +7,7 @@ import { media } from "./media.mjs";
 import { respond } from "./respond.mjs";
 import { text } from "./messages.mjs";
 import { dateInTaipei } from "./calendar.mjs";
+import { onContact } from "./visits.mjs";
 
 export function eligible(e, env) {
   return (
@@ -21,6 +22,9 @@ export function eligible(e, env) {
 // The database interface uses synchronous single-statement SQLite writes. No network call
 // shares a transaction. Only pseudonymous IDs and short-lived state enter storage.
 export function tables(db) {
+  db(
+    "CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY, tag TEXT NOT NULL, due INTEGER, recent TEXT NOT NULL DEFAULT '[]')",
+  );
   db(
     "CREATE TABLE IF NOT EXISTS preferences(id TEXT PRIMARY KEY, city TEXT NOT NULL, paused INTEGER NOT NULL)",
   );
@@ -89,6 +93,8 @@ async function processEvent(e, env, db, fetcher, now, id) {
     }
   }
   if ((guarded || code) && !slot) return "ignored";
+  const ownerVisits = slot?.slot === "owner" && guarded && env.OWNER_VISITS === "on";
+  const pauseVisits = ownerVisits ? onContact(db, prefId, time, e) : undefined;
   const district = defaultDistrict(env, slot?.slot);
   const pref = loadPref(db, prefId, district);
   if (slot && e.type !== "unsend" && (e.type === "unfollow" || (!slot.ready && !pref.paused)))
@@ -107,6 +113,8 @@ async function processEvent(e, env, db, fetcher, now, id) {
     db("UPDATE sessions SET data=? WHERE id=?", JSON.stringify(state), id);
   }
   const io = {
+    pauseVisits,
+    person: slot?.slot === "owner" && (!ownerVisits || pauseVisits) ? env.OWNER_PERSON?.trim() : undefined,
     city: pref.city,
     district,
     publicOrigin: env.PUBLIC_ORIGIN || env.AUDIO_BASE_URL,

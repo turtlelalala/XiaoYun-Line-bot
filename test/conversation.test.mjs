@@ -136,8 +136,18 @@ test("privacy questions are intercepted before the AI, external lookup, or chat 
   assert.equal(state.turns, undefined);
 });
 
+test("talking to the cat doesn't make him lose track of a pending throw", async () => {
+  const state = {};
+  const say = chat(() => "噓，手不要動。", state);
+  await say("玩球");
+  await say("看得好認真喔", 1);
+  assert.match(state.activity, /球/);
+  await say("球往左滾", 2);
+  assert.equal(state.rounds, 1);
+});
+
 test("a new activity ends a pending throw, and an expired button never counts", async () => {
-  for (const next of ["餵小雲", "紙箱", "摸摸", null]) {
+  for (const next of ["餵小雲", "紙箱", "摸摸", "不玩了", null]) {
     const state = {};
     const say = chat(null, state);
     await say("玩球");

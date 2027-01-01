@@ -1,9 +1,9 @@
 import { dateInTaipei, calendarReply } from "./calendar.mjs";
 import { weatherReply } from "./weather.mjs";
-import { utterance, confirmSpoken, pauseRequest } from "./speech.mjs";
+import { utterance, confirmSpoken, pauseRequest, visitRequest, forgetRequest } from "./speech.mjs";
 import { quick, text } from "./messages.mjs";
 import { catReply, menu, help } from "./cat.mjs";
-import { introduction, remember } from "./character.mjs";
+import { clarify, introduction, remember } from "./character.mjs";
 import { bubbles, stickerText } from "./reactions.mjs";
 import { localAnswer, stuck, unavailable } from "./offline.mjs";
 import { mediaReply } from "./media.mjs";
@@ -33,7 +33,7 @@ export async function respond(event, state, env, io) {
       ];
     }
   }
-  if (/^(?:忘掉剛才|清除記憶|\/forget)$/.test(t)) {
+  if (forgetRequest(t)) {
     for (const key of Object.keys(state)) delete state[key];
     return [text("剛剛聊天和玩的紀錄都清掉了。")];
   }
@@ -47,6 +47,20 @@ export async function respond(event, state, env, io) {
   delete state.forecast;
   const fromMorning = io.morningToday && state.morningSeen !== iso;
   if (fromMorning) state.morningSeen = iso;
+  const visits = msg.type === "text" ? visitRequest(t) : null;
+  if (visits !== null) {
+    if (!io.pauseVisits) return [text("這裡沒有開啟主動聊天。")];
+    io.pauseVisits(visits);
+    return [
+      text(
+        visits
+          ? "主動聊天暫停了，早報設定照舊。"
+          : io.hasDigest
+            ? "好，偶爾換我來找你。"
+            : "記住了。恢復早報後才會主動找你。",
+      ),
+    ];
+  }
   const paused = pauseRequest(t);
   if (paused !== null) {
     if (!io.pause) return [text("這裡不能改早報設定。")];
@@ -68,8 +82,9 @@ export async function respond(event, state, env, io) {
   if (!query) return [text("給我幾個公開的關鍵字就好。帳號和電話不用貼。")];
   const generated = await generate({ t: query, iso, hour, state, search, env, io });
   if (search) return [text(generated)];
-  const answer = stuck(t, generated, state.turns) ? localAnswer(t, state.turns) : generated;
-  delete state.activity;
+  const spoken = clarify(io.person, t, generated);
+  const answer = stuck(t, spoken, state.turns) ? localAnswer(t, state.turns) : spoken;
+  if (!state.ball) delete state.activity;
   if (!answer) {
     const notice = unavailable(io.limit, !!generated);
     // Keep trying each new turn, but do not echo the same outage into the chat.

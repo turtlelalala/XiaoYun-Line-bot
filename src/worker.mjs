@@ -6,6 +6,8 @@ import { verify } from "./vault.mjs";
 import { eligible, handle, tables, prune } from "./line.mjs";
 import { pairDelay } from "./media.mjs";
 import { visionFixture } from "./check.mjs";
+import { visit } from "./visits.mjs";
+import { utterance, forgetRequest } from "./speech.mjs";
 
 export class Inbox {
   constructor(ctx, env) {
@@ -26,6 +28,11 @@ export class Inbox {
     }
     if (path === "/tick") {
       await deliverMorning(this.db, this.env);
+      return new Response(null, { status: 204 });
+    }
+    if (path === "/visit") {
+      prune(this.db, Date.now());
+      await visit(this.db, this.env, { fetch, busy: (uid) => this.queues.has(uid) });
       return new Response(null, { status: 204 });
     }
     if (path === "/preference") {
@@ -85,9 +92,7 @@ export class Inbox {
       const image = before.type === "image" ? before : e.message;
       const pair = delay && before.type !== e.message.type && (!quote || quote === image.id);
       const cancel =
-        e.type === "unsend" ||
-        e.type === "unfollow" ||
-        /^(忘掉剛才|清除記憶|\/forget)$/.test(e.message?.text);
+        e.type === "unsend" || e.type === "unfollow" || forgetRequest(utterance(e.message?.text));
       pending.finish(cancel ? null : pair ? e : undefined);
       if (pair) return done();
     }
@@ -131,8 +136,9 @@ export class Inbox {
 export default {
   async scheduled(event, env, ctx) {
     const inbox = env.INBOX.get(env.INBOX.idFromName("line"));
+    const path = event.cron === "*/20 * * * *" ? "/visit" : "/tick";
     ctx.waitUntil(
-      inbox.fetch("https://internal/tick", { method: "POST" }).then((res) => {
+      inbox.fetch("https://internal" + path, { method: "POST" }).then((res) => {
         if (!res.ok) throw Error("schedule unavailable");
       }),
     );

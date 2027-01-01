@@ -29,7 +29,7 @@ export async function sol({ t, state, io, env, instructions, photo, literal, dea
     !(Date.parse(env.OPENAI_GRANT_UNTIL) > (io.now?.valueOf() ?? Date.now()))
   )
     return "";
-  const input = literal ? [] : history(state, ["text", "photo", "play", "sticker"]).slice(-6);
+  const input = literal ? [] : history(state, ["text", "photo", "play", "sticker", "visit"]);
   const content = t.slice(0, 900) || "（把照片傳給你）";
   input.push({ role: "user", content });
   const request = {
@@ -42,10 +42,10 @@ export async function sol({ t, state, io, env, instructions, photo, literal, dea
     input,
     instructions:
       instructions +
-      "\nlines 每項是一個 LINE 氣泡。通常只回一則，真有第二個念頭再分兩則，不重複。sticker 通常選 none。偶爾用一張貼圖補足此刻的情緒，別勉強配。難過、拒絕、認真求助、讀字時不用貼圖。",
+      "\nlines 每項是一個 LINE 氣泡，一句能說完就停。sticker 預設 none。只配你自己此刻的反應。難過、拒絕、認真求助、讀字時不用貼圖。",
   };
   const size = () => new TextEncoder().encode(JSON.stringify(request)).length;
-  while (input.length > 1 && size() > 7000) input.splice(0, 2);
+  while (input.length > 1 && size() > 7000) input.splice(0, input[0].role === "assistant" ? 1 : 2);
   const bytes = size();
   const ms = Math.min(10500, deadline - Date.now());
   if (bytes > 7000 || !(ms > 0)) return "";

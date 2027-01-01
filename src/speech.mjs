@@ -35,7 +35,7 @@ export function utterance(value, voice = false) {
   }
   t = t.replace(/^(?:小[雲昀]|阿雲)[，,、。！!\s]+(?=\S)/u, "");
   t = t.replace(
-    /^(?:小[雲昀]|阿雲)(?=台[北中南]|臺[北中南]|今天|明天|明早|陪我|早報|天氣|台大|臺大|白球|玩球|紙箱|幫我查)/u,
+    /^(?:小[雲昀]|阿雲)(?=台[北中南]|臺[北中南]|今天|明天|明早|陪我|早報|天氣|台大|臺大|白球|玩球|紙箱|幫我查|(?:暫停|恢復)?主動找我)/u,
     "",
   );
   return t;
@@ -47,11 +47,20 @@ export function pauseRequest(t) {
   return null;
 }
 
+export function visitRequest(t) {
+  if (/^(?:暫停|停止|不要|別再)主動找我[！!。]*$/.test(t)) return true;
+  if (/^(?:恢復|繼續|可以)?主動找我[！!。]*$/.test(t)) return false;
+  return null;
+}
+export const forgetRequest = (t) => /^(?:忘掉剛才|清除記憶|\/forget)$/.test(t);
+
 // A recognition error should never change a saved preference, remove conversation
 // state or send a spoken query to a search service. Only tapping the reply or
 // typing it invokes the ordinary text path.
 export function confirmSpoken(t) {
-  if (/^(?:忘掉剛才|清除記憶|\/forget)$/.test(t)) return ["忘掉剛才", "清除短期對話"];
+  const visits = visitRequest(t);
+  if (visits !== null) return visits ? ["暫停主動找我", "確認暫停"] : ["主動找我", "確認開啟"];
+  if (forgetRequest(t)) return ["忘掉剛才", "清除短期對話"];
   if (pauseRequest(t) === true) return ["暫停早報", "確認暫停"];
   if (pauseRequest(t) === false) return ["恢復早報", "確認恢復"];
   const picked = cityChange(normalizeCityText(t));

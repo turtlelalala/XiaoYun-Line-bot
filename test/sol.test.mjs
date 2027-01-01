@@ -78,6 +78,35 @@ async function setup() {
   return { env, db, requests, send, last: () => last, setReply: (t) => (answer = t) };
 }
 
+test("only the owner gets the house joke and the name is scoped to relevant turns", async () => {
+  const { env, send, requests } = await setup();
+  env.OWNER_PERSON = "小海";
+  const free = [];
+  env.AI.run = async (_, data) => {
+    free.push(data.messages);
+    return { response: "嗯？" };
+  };
+  await send("誰的人？", "guest");
+  await send("剛才在忙喔？");
+  await send("那小海是誰的人？");
+  assert.doesNotMatch(JSON.stringify(free), /小海|你的人/);
+  assert.doesNotMatch(requests[0].body.instructions, /小海/);
+  assert.match(requests[1].body.instructions, /小海.*你的人/);
+  assert.match(requests[1].body.instructions, /我的人/);
+});
+
+test("distinguish both people on a direct question without scripting ordinary banter", async () => {
+  const { env, send, setReply } = await setup();
+  env.OWNER_PERSON = "小海";
+  setReply("小海是我的人。你也是。");
+  const answer = await send("小海是誰的人？我呢？");
+  assert.match(answer, /小海.*你.*你.*我/);
+  setReply("他跑很快。那我就先在終點等。");
+  assert.equal(await send("小海跑得好快！"), "他跑很快。那我就先在終點等。");
+  setReply("你歸我管。小海歸你管。");
+  assert.equal(await send("我是誰的人？那小海呢？"), "你歸我管。小海歸你管。");
+});
+
 test("Sol low sees the owner's other turns and photo together, with no guest or recording data", async () => {
   const { send, env, requests, db, setReply } = await setup();
   let free = 0;
@@ -264,4 +293,29 @@ test("price holds settle once and missing usage, attempted resets and concurrent
   const disabled = { now: new Date(start) };
   prepareAI({ ...env, OPENAI_GRANT_UNTIL: "2099-01-01T12:00:00" }, disabled, db, "fake", true);
   assert.equal(disabled.reserve, undefined);
+});
+
+test("short exchanges keep a cat's unfinished business through praise without adding an API call", async () => {
+  const { send, requests, setReply } = await setup();
+  const lines = [
+    ["有一條緞帶。", "等它動。"],
+    ["它怎麼會動", "風吹的。"],
+    ["看多久了", "剛剛開始。"],
+    ["你很專心欸", "嗯。"],
+    ["走吧", "等一下。"],
+    ["還在等喔", "有一點點了。"],
+  ];
+  for (const [q, a] of lines) {
+    setReply(a);
+    await send(q);
+  }
+  setReply("噓。它動了。");
+  assert.equal(await send("好可愛喔"), "噓。它動了。");
+  assert.equal(requests.length, lines.length + 1);
+  const { input, instructions } = requests.at(-1).body;
+  assert.deepEqual(
+    input.map((m) => m.content),
+    [...lines.flat(), "好可愛喔"],
+  );
+  assert.doesNotMatch(instructions, /被誇有點靦腆，還想聽|親近就直接表達/);
 });
