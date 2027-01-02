@@ -153,6 +153,6 @@ export async function visit(db, env, io = { fetch }, now = new Date()) {
   if (!unchanged()) return;
   db("UPDATE visits SET due=0 WHERE tag=?", tag);
   const state = {};
-  remember(state, "", draft.message.text, time + day, "visit");
+  remember(state, "", draft.message.text, time + day, "visit", time);
   db("INSERT OR REPLACE INTO sessions VALUES(?,?,?)", id, JSON.stringify(state), time + day);
 }

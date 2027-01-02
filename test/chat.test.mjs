@@ -171,12 +171,38 @@ test("inference stops at the per-chat limit and starts again at Taipei midnight"
   assert.equal((await send("剛才在做什麼", "2027-01-02T00:00:01+08:00")).text, "回覆第4次。");
 });
 
+test("the fallback model starts fresh after 30 minutes and never assumes undated actions are current", async () => {
+  const at = Date.parse("2027-01-01T15:00:00+08:00");
+  const state = {
+    turns: [
+      ["開門了", "正在等你。", null, "text"],
+      ["一會見", "守在門口。", null, "text", at - 30 * 60000],
+    ],
+  };
+  const sent = [];
+  const say = conversation(
+    async (_, { messages }) => {
+      sent.push(messages);
+      return { response: sent.length === 1 ? "守在門口。" : "你說開門了。" };
+    },
+    15,
+    state,
+  );
+  assert.equal(await say("在哪呢"), "守在門口。");
+  assert.equal(sent[0].length, 2);
+  await say("記得我之前說了什麼嗎");
+  assert.match(sent[1][1].content, /時間不詳.*開門了/s);
+  assert.match(sent[1][3].content, /14:30.*一會見/s);
+  assert.equal(sent[1].at(-2).content, "守在門口。");
+});
+
 test("petting history drops the old metaphor but keeps actual gloves, photos and the original turns intact", async () => {
   const turns = [
     ["我買了什麼？", "一副白手套。", null, "photo"],
     ["白手套戴起來如何？", "白手套有點大。", null, "text"],
     ["翻過來讓我揉肚子", "（伸出白手套擋住）", null, "text"],
   ];
+  for (const pair of turns) pair.push(Date.parse("2027-01-01T14:59:00+08:00"));
   const original = structuredClone(turns);
   let sent;
   const say = conversation(

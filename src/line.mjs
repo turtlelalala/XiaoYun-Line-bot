@@ -104,8 +104,10 @@ async function processEvent(e, env, db, fetcher, now, id) {
     db("DELETE FROM sessions WHERE id=?", id);
     return "cleared";
   }
-  const row = db("SELECT data FROM sessions WHERE id=?", id)[0];
+  const row = db("SELECT data,until_ms FROM sessions WHERE id=?", id)[0];
   const state = row ? JSON.parse(row.data) : {};
+  // Bound legacy turns by their original session expiry. Their send time is unknown.
+  for (const turn of state.turns || []) turn[2] ??= row.until_ms;
   // A failed reply to a new image must not leave the preceding image available for questions.
   if (e.message?.type === "image" && state.photo) {
     delete state.photo;

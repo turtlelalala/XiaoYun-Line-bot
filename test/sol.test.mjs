@@ -78,6 +78,49 @@ async function setup() {
   return { env, db, requests, send, last: () => last, setReply: (t) => (answer = t) };
 }
 
+test("midnight keeps a conversation together, a long break closes it, and recall is dated", async () => {
+  const { send, requests, setReply, env } = await setup();
+  env.OPENAI_GRANT_USD = "2";
+  const ask = (time, q) => send(q, "owner", Date.parse("2027-03-" + time + ":00+08:00"));
+  setReply("我在紙箱裡等你。");
+  await ask("01T23:59", "我先吃宵夜喔");
+  setReply("有個洞可以偷看。");
+  await ask("02T00:01", "那裡好玩嗎");
+  assert.equal(requests.at(-1).body.input.at(-2).content, "我在紙箱裡等你。");
+
+  setReply("幹嘛？");
+  await ask("02T12:29", "小雲啊");
+  const noon = requests.at(-1).body;
+  assert.deepEqual(noon.input, [{ role: "user", content: "小雲啊" }]);
+  assert.match(noon.instructions, /2027-03-02.*中午.*12:29/);
+  setReply("你吃宵夜的時候我在紙箱裡。");
+  await ask("02T12:30", "昨晚你躲在哪？");
+  const recall = requests.at(-1).body;
+  assert.match(recall.input[0].content, /舊對話.*2027-03-01 23:59.*宵夜/s);
+  assert.equal(recall.input[1].content, "我在紙箱裡等你。");
+  assert.doesNotMatch(recall.instructions, /宵夜|我在紙箱/);
+  setReply("有啊。");
+  await ask("02T12:31", "你很得意喔");
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).body.input), /等你|偷看/);
+  await ask("02T23:59", "還記得昨天我們說什麼嗎");
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).body.input), /我先吃宵夜|我在紙箱裡等你/);
+  assert.equal(requests.length, 6);
+});
+
+test("a session upgrade cannot promote an undated scene or extend its expiry", async () => {
+  const { db, send, requests } = await setup();
+  await send("來一下");
+  const legacy = { turns: [["飛走了嗎", "還在窗戶旁邊。", null, "text"]] };
+  db("UPDATE sessions SET data=?,until_ms=?", JSON.stringify(legacy), start + 120000);
+  await send("早啊", "owner", start + 1000);
+  assert.equal(requests.at(-1).body.input.length, 1);
+  await send("還記得之前說什麼嗎", "owner", start + 60000);
+  assert.match(requests.at(-1).body.input[0].content, /時間不詳.*飛走/);
+  await send("上次呢", "owner", start + 120000);
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).body.input), /飛走|窗戶/);
+  assert.doesNotMatch(db("SELECT data FROM sessions")[0].data, /飛走|窗戶/);
+});
+
 test("only the owner gets the house joke and the name is scoped to relevant turns", async () => {
   const { env, send, requests } = await setup();
   env.OWNER_PERSON = "小海";

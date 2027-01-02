@@ -90,7 +90,8 @@ export async function mediaReply(msg, t, state, env, io) {
     (pointsToPhoto || (state.photo && (msg.quotedMessageId || visual(t) || recent)));
   if (followUp && !state.photo) {
     const ask = "把那張照片傳給我看一下？";
-    remember(state, t, ask, (io.now?.valueOf() ?? Date.now()) + 300000, "pending");
+    const at = io.now?.valueOf() ?? Date.now();
+    remember(state, t, ask, at + 300000, "pending", at);
     return [text(ask)];
   }
   if (msg.type === "image" || followUp) {
@@ -187,7 +188,7 @@ export function media(env, io, state, chatKey) {
       if (fresh && chatKey && env.DELIVERY_SEAL) state.photo.ref = await seal(env.DELIVERY_SEAL, context, id);
       const answer = await generate({ t, iso, hour, state, env, io, photo, deadline });
       if (!answer && !io.limit && state.photo.ref) return "剛才沒接上。再問我一次就好，不用再傳照片。";
-      if (answer) remember(state, t || "（傳了一張照片）", answer, state.photo.until, "photo");
+      if (answer) remember(state, t || "（傳了一張照片）", answer, state.photo.until, "photo", now);
       return answer.slice(0, 500);
     } catch {
       return "";

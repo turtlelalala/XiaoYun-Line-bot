@@ -3,7 +3,7 @@ import { weatherReply } from "./weather.mjs";
 import { utterance, confirmSpoken, pauseRequest, visitRequest, forgetRequest } from "./speech.mjs";
 import { quick, text } from "./messages.mjs";
 import { catReply, menu, help } from "./cat.mjs";
-import { clarify, introduction, remember } from "./character.mjs";
+import { clarify, introduction, recentTurns, remember } from "./character.mjs";
 import { bubbles, stickerText } from "./reactions.mjs";
 import { localAnswer, stuck, unavailable } from "./offline.mjs";
 import { mediaReply } from "./media.mjs";
@@ -83,17 +83,18 @@ export async function respond(event, state, env, io) {
   const generated = await generate({ t: query, iso, hour, state, search, env, io });
   if (search) return [text(generated)];
   const spoken = clarify(io.person, t, generated);
-  const answer = stuck(t, spoken, state.turns) ? localAnswer(t, state.turns) : spoken;
+  const recent = recentTurns(state, n);
+  const answer = stuck(t, spoken, recent) ? localAnswer(t, recent) : spoken;
   if (!state.ball) delete state.activity;
   if (!answer) {
     const notice = unavailable(io.limit, !!generated, io.noHold);
     // Keep trying each new turn, but do not echo the same outage into the chat.
     if (state.noticeUntil > n && state.turns?.at(-1)?.[1] === notice.text) return [];
     if (io.limit || env.FREE_AI === "on") state.noticeUntil = n + (io.limit ? 120000 : 30000);
-    remember(state, t, notice.text, null, "notice");
+    remember(state, t, notice.text, null, "notice", n);
     return [notice];
   }
   delete state.noticeUntil;
-  remember(state, t, answer, null, voice ? "audio" : sticker ? "sticker" : "text");
+  remember(state, t, answer, null, voice ? "audio" : sticker ? "sticker" : "text", n);
   return bubbles(t, answer, state, io);
 }

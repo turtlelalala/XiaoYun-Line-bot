@@ -6,7 +6,7 @@ import { cityKey, setPaused } from "../src/preferences.mjs";
 import { register, scheduleTable, enrol } from "../src/schedule.mjs";
 import { visit, nextTime } from "../src/visits.mjs";
 import { confirmSpoken } from "../src/speech.mjs";
-import { history } from "../src/character.mjs";
+import { conversationAt, history } from "../src/character.mjs";
 
 const start = Date.parse("2027-02-01T01:00:00+08:00");
 const day = 86400000;
@@ -110,6 +110,10 @@ test("all hours are possible after at least one day, never a second push without
   assert.equal(db("SELECT * FROM meter WHERE id LIKE 'backup:%'").length, 0);
   const state = JSON.parse(db("SELECT data FROM sessions ORDER BY until_ms DESC")[0].data);
   assert.deepEqual(history(state), [{ role: "assistant", content: pushes[0].messages[0].text }]);
+  const later = conversationAt(state, "真的嗎", start + day * 3 + 3600000);
+  assert.equal(later.turns.length, 0);
+  assert.equal(history(later)[0].content, "【舊對話 2027-02-04 01:00】" + pushes[0].messages[0].text);
+  assert.deepEqual(history(conversationAt(state, "上次呢", start + day * 4)), []);
 });
 
 test("opt-out survives ordinary chat. Guests can't switch it back on. Voice settings need confirmation", async () => {

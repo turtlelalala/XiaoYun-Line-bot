@@ -20,7 +20,9 @@ export async function visionFixture(env, db) {
   if (!tile.ok || !charge(db, "vision:" + iso, 1, 1, +io.now + 86400000)) return false;
   const photo =
     "data:image/png;base64," + btoa(String.fromCharCode(...new Uint8Array(await tile.arrayBuffer())));
-  const state = { turns: [["抽到 18 換紙箱，抽到 26 換小魚乾。", "那你抽一張給我看。", null, "text"]] };
+  const state = {
+    turns: [["抽到 18 換紙箱，抽到 26 換小魚乾。", "那你抽一張給我看。", null, "text", +io.now]],
+  };
   const answer = await generate({
     t: "這張換到什麼？只回獎品名稱。",
     state,

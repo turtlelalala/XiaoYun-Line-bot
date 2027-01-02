@@ -1,4 +1,4 @@
-import { say } from "./character.mjs";
+import { recentTurns, say } from "./character.mjs";
 import { text } from "./messages.mjs";
 import { stop } from "./offline.mjs";
 
@@ -54,7 +54,7 @@ export function bubbles(t, answer, state, io) {
     quiet.test(exchange) ||
     stop.test(answer) ||
     stop.test(t) ||
-    quiet.test(state.turns?.at(-2)?.[0] || "") ||
+    quiet.test(recentTurns(state, io.now).at(-2)?.[0] || "") ||
     /不要|不想|不准|別再|不可以|不用貼圖|沒有表情資訊/.test(t) ||
     answer.length > 100 ||
     state.count - (state.lastSticker ?? -10) < 4

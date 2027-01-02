@@ -152,6 +152,6 @@ export function catReply(t, state, n, iso, hour, birth) {
   }
   if (!message) return null;
   state.playUntil = n + 15 * 60 * 1000;
-  remember(state, t, message.text || message.altText, state.playUntil, "play");
+  remember(state, t, message.text || message.altText, state.playUntil, "play", n);
   return [message];
 }
